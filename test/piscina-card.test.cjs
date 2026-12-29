@@ -30,41 +30,38 @@ const FULL = { energy: "sensor.kwh", surplus: "sensor.sol", schedule: "00:00-23:
     const base = { "switch.motor": "off", "sensor.w": "667.6", "light.luz": "off", "switch.robot": "off", "sensor.t": "27.4", "input_number.ph": "7.4", "sensor.h": "3.5", "sun.sun": "above_horizon", "sensor.kwh": "2.31", "sensor.sol": "0", ...states };
     const all = {};
     for (const [k, v] of Object.entries(base)) if (v !== null) all[k] = { state: v, last_updated: now, attributes: k === "sensor.t" ? { unit_of_measurement: "°C" } : {} };
-    window.calls = []; window.info = []; window.ws = 0;
+    window.calls = []; window.info = [];
     document.body.className = opts.dark ? "dark" : "";
     const card = document.createElement("piscina-card");
     card.addEventListener("hass-more-info", (e) => window.info.push(e.detail.entityId));
     card.setConfig(config);
     card.hass = { states: all, locale: { language: "es" }, config: { time_zone: "Europe/Madrid" },
-      callWS: async (msg) => {
-        window.ws++;
-        if (opts.wsFails) throw new Error("sin historial");
-        const v = [7.32, 7.41, 7.38, 22, 7.5, 7.62, 7.55, 7.4], t0 = Date.parse(msg.start_time) / 1000;
-        return { [msg.entity_ids[0]]: v.map((n, i) => ({ s: String(n), lu: t0 + i * 80000 })) };
-      }, callService: (...a) => window.calls.push(a) };
+      callService: (...a) => window.calls.push(a) };
     document.querySelector("#host").replaceChildren(card);
   }, { states, config: { ...CONFIG, ...config }, opts });
   const text = (sel) => page.locator(`piscina-card ${sel}`).innerText();
   const shot = async (name) => { if (shots) { await page.waitForTimeout(2600); await page.locator("piscina-card").screenshot({ path: path.join(shots, name) }); } };
 
   await show({ "switch.motor": "on" }, FULL);
-  assert.equal(await text(".status"), "Depurando · 668 W");
+  assert.equal(await text(".status"), "En marcha · 668 W");
   assert.equal(await text(".temp b"), "27,4 °C");
-  assert.equal(await text(".ph .note"), "En su punto");
-  await shot("dia.png");
+  assert.equal(await text(".ph .note"), "Correcto");
+  await shot("marcha.png");
 
   await show({ "switch.motor": "on", "light.luz": "on", "switch.robot": "on", "sun.sun": "below_horizon" }, FULL, { dark: true });
-  await shot("noche.png");
+  await shot("oscura.png");
 
   // Motor parado: no enseña el último consumo guardado. Temperatura vieja: avisa.
   await show({ "input_number.ph": "7.16", "sensor.h": "6" }, {}, { tempAgeH: 60 });
-  assert.equal(await text(".status"), "En reposo");
+  assert.equal(await text(".status"), "Parada");
   assert.match(await text(".temp span"), /Sin cambios desde hace 2 días/);
   assert.match(await text(".ph .note"), /^Bajo/);
-  assert.equal(await text(".hours .note"), "Objetivo cumplido");
+  assert.equal(await text(".hours .label"), "Completado");
   await shot("avisos.png");
 
   await show({ "input_number.ph": "22", "sensor.t": "unavailable", "sensor.h": "unknown", "switch.motor": "unavailable", "switch.robot": null });
+  await shot("sin-datos.png");
+  assert.equal(await text(".robot .state"), "Sin conexión");
   assert.match(await text(".ph .note"), /dudosa/);
   assert.equal(await text(".temp b"), "—");
   assert.equal(await text(".hours b"), "—");
@@ -72,10 +69,17 @@ const FULL = { energy: "sensor.kwh", surplus: "sensor.sol", schedule: "00:00-23:
   assert.ok(await page.locator("piscina-card .actions .pump").isDisabled());
   assert.ok(await page.locator("piscina-card .actions .robot").isDisabled());
 
+  // Solo hay movimiento con el motor en marcha.
+  const moving = () => page.evaluate(() => document.querySelector("piscina-card").shadowRoot.getAnimations().filter((a) => a.animationName).length);
+  await show();
+  assert.equal(await moving(), 0);
+  await show({ "switch.motor": "on" });
+  assert.equal(await moving(), 2);
+
   // El motor pide confirmación; la luz no.
   await show();
   await page.locator("piscina-card .actions .pump").click();
-  assert.equal(await text(".actions .pump"), "¿Encender?");
+  assert.equal(await text(".pump .state"), "¿Encender?");
   assert.deepEqual(await page.evaluate(() => window.calls), []);
   await page.locator("piscina-card .actions .pump").click();
   await page.locator("piscina-card .actions .light").click();
@@ -90,7 +94,7 @@ const FULL = { energy: "sensor.kwh", surplus: "sensor.sol", schedule: "00:00-23:
   await show();
   await page.locator("piscina-card .actions .pump").click();
   await page.waitForTimeout(4300);
-  assert.equal(await text(".actions .pump"), "Motor");
+  assert.equal(await text(".pump .state"), "Apagado");
   assert.deepEqual(await page.evaluate(() => window.calls), []);
 
   // Horario, en la zona horaria de Home Assistant (11:00 UTC = 12:00 en Madrid en invierno).
@@ -118,15 +122,6 @@ const FULL = { energy: "sensor.kwh", surplus: "sensor.sol", schedule: "00:00-23:
   await at("2026-12-29T09:00:00Z", { "sensor.sol": "900" });
   assert.ok(await page.locator("piscina-card .sunny").isHidden());
 
-  // Evolución del pH: descarta la lectura imposible (22) y no insiste en cada cambio.
-  assert.equal(await text(".range"), "Entre 7,32 y 7,62");
-  await page.evaluate(() => { const c = document.querySelector("piscina-card"); for (let i = 0; i < 5; i++) c.hass = c._hass; });
-  assert.equal(await page.evaluate(() => window.ws), 1);
-  await show({}, {}, { wsFails: true });
-  assert.ok(await page.locator("piscina-card .history").isHidden());
-  await show({}, { duck: false });
-  assert.ok(await page.locator("piscina-card .duck").isHidden());
-
   // Nombre con HTML: se muestra como texto. Entidades opcionales: se ocultan.
   await show({}, { name: "<img src=x onerror=window.pwn=1>", light: undefined, ph: undefined });
   assert.equal(await page.evaluate(() => window.pwn), undefined);
@@ -136,7 +131,19 @@ const FULL = { energy: "sensor.kwh", surplus: "sensor.sol", schedule: "00:00-23:
   // Sin desbordes en móvil estrecho.
   await page.setViewportSize({ width: 320, height: 480 });
   await show({ "input_number.ph": "7.9", "switch.motor": "on", "switch.robot": "on" }, FULL);
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 320));
+  // ha-card recorta lo que sobra, así que se mira cada elemento y no solo la página.
+  const cut = () => page.evaluate(() => {
+    const root = document.querySelector("piscina-card").shadowRoot;
+    const edge = root.querySelector(".root").getBoundingClientRect();
+    return [...root.querySelectorAll(".root *")].filter((e) => {
+      const b = e.getBoundingClientRect();
+      return b.width && (b.right > edge.right || b.left < edge.left || (e.tagName === "BUTTON" && e.scrollWidth > e.clientWidth + 1));
+    }).map((e) => e.className);
+  });
+  assert.deepEqual(await cut(), []);
+  await show({ "switch.motor": "unavailable", "switch.robot": null, "sensor.h": "6" }, FULL, { tempAgeH: 60 });
+  assert.deepEqual(await cut(), []);
+  await show({ "input_number.ph": "7.9", "switch.motor": "on", "switch.robot": "on" }, FULL);
   await shot("estrecha.png");
 
   await assert.rejects(page.evaluate(() => document.createElement("piscina-card").setConfig({})), /al menos una entidad/);
