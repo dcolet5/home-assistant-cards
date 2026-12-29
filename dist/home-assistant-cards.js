@@ -1,7 +1,7 @@
 /* home-assistant-cards · piscina-card
  * Tarjeta de piscina para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "2.0.0";
+const VERSION = "3.0.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -17,10 +17,8 @@ const DEFAULTS = {
 const PH_LOW = 6.4;
 const PH_HIGH = 8.4;
 const CONFIRM_MS = 4000;
-const RING = 2 * Math.PI * 42;
-
 const ICONS = {
-  pump: '<circle cx="12" cy="12" r="9"/><path d="M12 12c0-4 1-6 3.500-6.500M12 12c3.500 2 4.700 3.900 3.900 6.300M12 12c-3.500 2-5.700 1.900-7.400.2"/><circle cx="12" cy="12" r="1.400"/>',
+  pump: '<path d="M12 3.500v8M7 6.500a7.500 7.500 0 1 0 10 0"/>',
   light: '<path d="M9 17.500c0-2.500-3-4-3-7.500a6 6 0 0 1 12 0c0 3.500-3 5-3 7.500zM10 21h4"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400"/>',
   robot: '<rect x="4" y="9" width="16" height="8" rx="3"/><circle cx="7.500" cy="19" r="1.800"/><circle cx="16.500" cy="19" r="1.800"/><path d="M9 13h6M12 9V5M9.500 5h5"/>',
@@ -31,117 +29,128 @@ const icon = (name) =>
 
 const STYLE = `
   :host { display: block; container-type: inline-size; --accent: var(--primary-color, #0b84b5); --muted: var(--secondary-text-color);
-    --groove: var(--divider-color, #d8dee2); --good: #2a9d74; --warn: #c2570c; }
+    --surface: var(--ha-card-background, var(--card-background-color, #fff)); --soft: var(--secondary-background-color, #eef2f4);
+    --good: #2a9d74; --warn: #c2570c; }
   ha-card { overflow: hidden; height: 100%; box-sizing: border-box; }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
-  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
+  button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 10px; }
   button:disabled { cursor: not-allowed; opacity: .5; }
-  svg { display: block; }
+  svg { display: block; width: 22px; height: 22px; }
+  .root { color: var(--primary-text-color); font-size: 14px; line-height: 1.350; }
 
-  .root { padding: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; color: var(--primary-text-color); font-size: 14px; line-height: 1.350; }
-  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-  .name { font-size: 16px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .status { white-space: nowrap; color: var(--muted); }
-  .pumping .status { color: var(--primary-text-color); font-weight: 500; }
+  /* El color de esta zona es el estado: lleno en marcha, neutro parada. */
+  .hero { --dim: var(--muted); --rail: var(--divider-color, #d8dee2); padding: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px;
+    background: var(--soft); transition: background-color .6s, color .6s; }
+  .pumping .hero { --dim: #ffffffd9; --rail: #ffffff3d; background: color-mix(in srgb, var(--accent) 58%, #04202f); color: #fff; }
 
-  .main { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-  .temp { min-width: 0; }
-  .temp b { display: block; font-size: 46px; line-height: 1.050; font-weight: 500; letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .temp span { display: block; margin-top: 6px; color: var(--muted); }
-  .temp.stale b { opacity: .5; }
-  .temp.stale span { color: var(--primary-text-color); }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .head > div { min-width: 0; }
+  .name { font-size: 18px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .status { margin-top: 2px; color: var(--dim); }
+  .status.alert { color: inherit; font-weight: 600; }
+  .pump { flex: none; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--surface); transition: background-color .3s, color .3s; }
+  .pump:focus-visible { border-radius: 50%; }
+  .pump svg { width: 24px; height: 24px; }
+  .pump.on { background: #fff; color: color-mix(in srgb, var(--accent) 58%, #04202f); }
+  .pump.ask { background: var(--warn); color: #fff; }
 
-  .hours { flex: none; text-align: center; }
-  .dial { position: relative; width: 104px; height: 104px; margin: 0 auto; }
-  .dial svg { width: 100%; height: 100%; transform: rotate(-90deg); }
-  .dial circle { fill: none; stroke-width: 8; stroke-linecap: round; }
-  .groove { stroke: var(--groove); }
-  .arc { stroke: var(--accent); stroke-dasharray: ${RING}; stroke-dashoffset: ${RING}; transition: stroke-dashoffset .8s ease-out; }
-  .sweep { display: none; stroke: #fff; stroke-dasharray: 16 ${RING - 16}; opacity: .7; transform-origin: 50% 50%; }
-  .pumping .sweep { display: block; animation: spin 4s linear infinite; }
-  .value { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  .value b { font-size: 20px; line-height: 1.200; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .value .note { font-size: 12px; color: var(--muted); }
-  .hours .label { display: block; margin-top: 6px; color: var(--muted); }
+  .main { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+  .temp b { display: flex; align-items: flex-start; font-weight: 500; line-height: 1; }
+  .temp .num { font-size: 60px; line-height: .9; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+  .temp .unit { font-size: 20px; margin-left: 5px; }
+  .temp .sub { display: block; margin-top: 10px; color: var(--dim); }
+  .temp.stale .num, .temp.stale .unit { opacity: .55; }
+  .temp.stale .sub { color: inherit; }
+  .use { text-align: right; white-space: nowrap; margin-left: auto; }
+  .use b { display: block; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .use span { color: var(--dim); }
 
-  .ph { display: block; width: 100%; }
+  .hours { display: block; width: 100%; }
   .line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-  .line b { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .ph .note { font-weight: 500; text-align: right; }
-  .track { position: relative; height: 6px; margin-top: 12px; border-radius: 3px; background: var(--groove); }
+  .line b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .hours .note { color: var(--dim); white-space: nowrap; }
+  .rail { height: 10px; margin-top: 8px; border-radius: 5px; background: var(--rail); overflow: hidden; }
+  .fill { height: 100%; border-radius: 5px; background-color: var(--accent); transition: width .8s ease-out; }
+  .pumping .fill { background: linear-gradient(90deg, #fff 35%, color-mix(in srgb, var(--accent) 45%, #fff) 50%, #fff 65%) 100% 0 / 300% 100%; animation: flow 3s linear infinite; }
+  @keyframes flow { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+  .rest { padding: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .sunny { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  .sunny svg { flex: none; color: #d18a00; }
+
+  .ph { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 20px; width: 100%; }
+  .ph b { display: block; font-size: 22px; line-height: 1.200; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .ph .note { color: var(--muted); }
+  .ph.off .note { color: inherit; font-weight: 600; }
+  .scale { padding-top: 6px; }
+  .track { position: relative; height: 6px; margin: 0 8px; border-radius: 3px; background: var(--divider-color, #d8dee2); }
   .zone { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--good); }
-  .pin { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; box-sizing: border-box;
-    background: var(--ha-card-background, var(--card-background-color, #fff)); border: 4px solid var(--good); transition: left .8s ease-out; }
-  .off .pin { border-color: var(--warn); }
-  .limits { position: relative; height: 16px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .pin { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; box-sizing: border-box;
+    background: var(--good); border: 3px solid var(--surface); box-shadow: 0 1px 4px #0005; transition: left .8s ease-out; }
+  .off .pin { background: var(--warn); }
+  .limits { position: relative; height: 16px; margin: 8px 8px 0; font-size: 12px; color: var(--muted); }
   .limits span { position: absolute; transform: translateX(-50%); }
 
-  .plan { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
-  .plan .alert { font-weight: 600; }
-  .energy { color: var(--muted); }
-  .sunny { display: flex; align-items: center; gap: 8px; font-weight: 500; }
-  .sunny svg { width: 20px; height: 20px; flex: none; color: #d18a00; }
-
-  .actions { display: flex; gap: 8px; }
-  .actions button { flex: 1 1 0; min-width: 0; padding: 12px 4px 10px; display: grid; justify-items: center; gap: 2px;
-    border-radius: 14px; background: var(--secondary-background-color, #eef2f4); transition: background .3s; }
-  .actions svg { width: 24px; height: 24px; margin-bottom: 4px; }
-  .actions .title { font-weight: 500; }
-  .actions .state { font-size: 12px; color: var(--muted); white-space: nowrap; }
-  .actions .on { background: color-mix(in srgb, var(--accent) 18%, var(--ha-card-background, var(--card-background-color, #fff))); }
-  .actions .on svg { color: var(--accent); }
-  .actions .on .state { color: inherit; }
-  .actions .ask { background: var(--warn); color: #fff; }
-  .actions .ask .state { color: #fff; font-weight: 600; }
-  .actions .on.pump svg { animation: spin 3s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
+  .actions { display: flex; gap: 10px; }
+  .actions button > span { min-width: 0; }
+  .actions button { flex: 1 1 0; min-width: 0; padding: 10px; display: flex; align-items: center; gap: 10px; border-radius: 16px; background: var(--soft); }
+  .actions svg { box-sizing: border-box; flex: none; width: 40px; height: 40px; padding: 9px; border-radius: 50%; background: var(--surface); transition: background-color .3s, color .3s; }
+  .actions .title { display: block; font-weight: 600; }
+  .actions .state { display: block; font-size: 13px; line-height: 1.250; color: var(--muted); }
+  .actions .robot.on svg { background: color-mix(in srgb, var(--accent) 58%, #04202f); color: #fff; }
+  .actions .light.on svg { background: #ffc83d; color: #3a2a00; }
   [hidden] { display: none !important; }
 
   @container (max-width: 340px) {
-    .root { padding: 16px; }
-    .main { gap: 10px; }
-    .temp b { font-size: 34px; }
-    .dial { width: 92px; height: 92px; }
+    .hero, .rest { padding: 16px; }
+    .temp .num { font-size: 48px; }
+    .ph { gap: 12px; }
+    .actions button { padding: 8px; gap: 8px; }
+    .actions svg { width: 34px; height: 34px; padding: 7px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .pumping .sweep { display: none; }
-    .actions .on.pump svg { animation: none; }
-    .arc, .pin { transition: none; }
+    .pumping .fill { animation: none; background: #fff; }
+    .fill, .pin, .hero { transition: none; }
   }
 `;
 
-const action = (key) => `<button class="${key}" data-toggle="${key}">${icon(key)}<span class="title">${LABELS[key]}</span><span class="state"></span></button>`;
+const action = (key) => `<button class="${key}" data-toggle="${key}">${icon(key)}<span><span class="title">${LABELS[key]}</span><span class="state"></span></span></button>`;
 
 const TEMPLATE = () => `
   <style>${STYLE}</style>
   <ha-card>
     <div class="root">
-      <div class="head"><div class="name"></div><div class="status"></div></div>
-      <div class="main">
-        <button class="temp" data-info="temperature"><b></b><span></span></button>
+      <div class="hero">
+        <div class="head">
+          <div><div class="name"></div><div class="status" aria-live="polite"></div></div>
+          <button class="pump" data-toggle="pump">${icon("pump")}</button>
+        </div>
+        <div class="main">
+          <button class="temp" data-info="temperature"><b><span class="num"></span><span class="unit"></span></b><span class="sub"></span></button>
+          <div class="use"><b></b><span></span></div>
+        </div>
         <button class="hours" data-info="hours">
-          <div class="dial">
-            <svg viewBox="0 0 100 100" aria-hidden="true">
-              <circle class="groove" cx="50" cy="50" r="42"/><circle class="arc" cx="50" cy="50" r="42"/><circle class="sweep" cx="50" cy="50" r="42"/>
-            </svg>
-            <div class="value"><b></b><span class="note"></span></div>
-          </div>
-          <span class="label"></span>
+          <div class="line"><b></b><span class="note"></span></div>
+          <div class="rail"><div class="fill"></div></div>
         </button>
       </div>
-      <button class="ph" data-info="ph">
-        <div class="line"><b></b><span class="note"></span></div>
-        <div class="track"><div class="zone"></div><div class="pin"></div></div>
-        <div class="limits"><span class="min"></span><span class="max"></span></div>
-      </button>
-      <div class="plan"><span class="when"></span><span class="energy"></span></div>
-      <div class="sunny" hidden>${icon("sun")}<span></span></div>
-      <div class="actions">${["pump", "light", "robot"].map(action).join("")}</div>
+      <div class="rest">
+        <div class="sunny" hidden>${icon("sun")}<span></span></div>
+        <button class="ph" data-info="ph">
+          <span><b></b><span class="note"></span></span>
+          <div class="scale">
+            <div class="track"><div class="zone"></div><div class="pin"></div></div>
+            <div class="limits"><span class="min"></span><span class="max"></span></div>
+          </div>
+        </button>
+        <div class="actions">${["light", "robot"].map(action).join("")}</div>
+      </div>
     </div>
   </ha-card>
 `;
 
-const LABELS = { pump: "Motor", light: "Luz", robot: "Robot" };
+const LABELS = { light: "Luz", robot: "Robot" };
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
 class PiscinaCard extends HTMLElement {
@@ -278,25 +287,16 @@ class PiscinaCard extends HTMLElement {
     $(".root").classList.toggle("pumping", pumping);
     $(".name").textContent = c.name;
 
-    // Con el motor parado algunos enchufes conservan el último consumo: no se muestra.
-    const watts = this._number("power");
-    const pump = this._state("pump");
-    let status = "";
-    if (c.pump) {
-      if (!pump || pump.state === "unavailable" || pump.state === "unknown") status = "Motor sin conexión";
-      else if (pumping) status = watts === null ? "En marcha" : `En marcha · ${this._format(watts, 0)} W`;
-      else status = "Parada";
-    }
-    $(".status").textContent = status;
-
     this._renderTemperature($);
     this._renderPh($);
     this._renderHours($);
-    this._renderPlan($);
+    this._renderPump($);
+    this._renderUse($);
     this._renderSurplus($);
-    for (const key of ["pump", "light", "robot"]) this._renderButton($, key);
-    $(".actions").hidden = !(c.pump || c.light || c.robot);
-    $(".main").hidden = !(c.temperature || c.hours);
+    for (const key of ["light", "robot"]) this._renderButton($, key);
+    $(".actions").hidden = !(c.light || c.robot);
+    $(".main").hidden = $(".temp").hidden && $(".use").hidden;
+    $(".rest").hidden = $(".sunny").hidden && $(".ph").hidden && $(".actions").hidden;
   }
 
   _renderTemperature($) {
@@ -307,10 +307,11 @@ class PiscinaCard extends HTMLElement {
     const state = this._state("temperature");
     const age = state ? Date.now() - new Date(state.last_updated).getTime() : 0;
     const stale = value !== null && age > this._config.stale_hours * 3600000;
-    box.classList.toggle("stale", stale);
+    box.classList.toggle("stale", stale || value === null);
     const unit = state?.attributes?.unit_of_measurement ?? "°C";
-    $(".temp b").textContent = value === null ? "—" : `${this._format(value, 1)} ${unit}`;
-    $(".temp span").textContent =
+    $(".temp .num").textContent = value === null ? "—" : this._format(value, 1);
+    $(".temp .unit").textContent = value === null ? "" : unit;
+    $(".temp .sub").textContent =
       value === null ? "Temperatura sin datos" : stale ? `Sin cambios desde hace ${this._age(age)}` : "Temperatura del agua";
   }
 
@@ -322,7 +323,7 @@ class PiscinaCard extends HTMLElement {
     const pos = (n) => ((clamp(n, PH_LOW, PH_HIGH) - PH_LOW) / (PH_HIGH - PH_LOW)) * 100;
     let note = "Correcto";
     if (value === null) note = "Sin datos";
-    else if (value < PH_LOW || value > PH_HIGH) note = "Lectura dudosa, compruébala";
+    else if (value < PH_LOW || value > PH_HIGH) note = "Lectura dudosa";
     else if (value < c.ph_min) note = "Bajo";
     else if (value > c.ph_max) note = "Alto";
     $(".ph").classList.toggle("off", note !== "Correcto");
@@ -346,32 +347,49 @@ class PiscinaCard extends HTMLElement {
     return get("hour") * 60 + get("minute");
   }
 
-  _renderPlan($) {
+  _renderPump($) {
     const c = this._config;
-    const kwh = this._number("energy");
-    const energy = c.energy && kwh !== null ? `${this._format(kwh, 1)} kWh hoy` : "";
-    let when = "";
-    let alert = false;
+    const button = $(".pump");
+    button.hidden = !c.pump;
+    $(".status").hidden = !c.pump;
+    if (!c.pump) return;
     const state = this._state("pump")?.state;
-    if (c.windows.length && (state === "on" || state === "off")) {
-      const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-      const now = this._minutesNow();
-      const current = c.windows.find(({ start, end }) => (start < end ? now >= start && now < end : now >= start || now < end));
-      if (current && state === "on") when = `Para a las ${clock(current.end)}`;
-      else if (current) {
-        when = `Parado en su horario (${clock(current.start)}–${clock(current.end)})`;
-        alert = true;
-      } else if (state === "on") when = "En marcha fuera de horario";
-      else {
-        const wait = ({ start }) => (start - now + 1440) % 1440;
-        const next = c.windows.reduce((a, b) => (wait(b) < wait(a) ? b : a));
-        when = `Arranca ${next.start < now ? "mañana " : ""}a las ${clock(next.start)}`;
-      }
-    }
-    $(".when").textContent = when;
-    $(".when").classList.toggle("alert", alert);
-    $(".energy").textContent = energy;
-    $(".plan").hidden = !(when || energy);
+    const on = state === "on";
+    const known = on || state === "off";
+    if (!known) this._asking = false;
+    const { text, alert } = this._asking
+      ? { text: `Toca otra vez para ${on ? "apagar" : "encender"}`, alert: true }
+      : known ? this._pumpStatus(on) : { text: "Motor sin conexión", alert: true };
+    $(".status").textContent = text;
+    $(".status").classList.toggle("alert", alert);
+    button.disabled = !known;
+    button.classList.toggle("on", on && !this._asking);
+    button.classList.toggle("ask", Boolean(this._asking));
+    button.setAttribute("aria-pressed", String(on));
+    button.setAttribute("aria-label", on ? "Apagar el motor" : "Encender el motor");
+  }
+
+  _pumpStatus(on) {
+    const windows = this._config.windows;
+    if (!windows.length) return { text: on ? "En marcha" : "Parada", alert: false };
+    const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    const now = this._minutesNow();
+    const current = windows.find(({ start, end }) => (start < end ? now >= start && now < end : now >= start || now < end));
+    if (current && on) return { text: `En marcha hasta las ${clock(current.end)}`, alert: false };
+    if (current) return { text: "Parada en su horario", alert: true };
+    if (on) return { text: "En marcha fuera de horario", alert: false };
+    const wait = ({ start }) => (start - now + 1440) % 1440;
+    const next = windows.reduce((a, b) => (wait(b) < wait(a) ? b : a));
+    return { text: `Arranca ${next.start < now ? "mañana " : ""}a las ${clock(next.start)}`, alert: false };
+  }
+
+  _renderUse($) {
+    // Con el motor parado algunos enchufes conservan el último consumo: no se muestra.
+    const watts = this._isOn("pump") ? this._number("power") : null;
+    const kwh = this._number("energy");
+    $(".use b").textContent = watts === null ? "" : `${this._format(watts, 0)} W`;
+    $(".use span").textContent = kwh === null ? "" : `${this._format(kwh, 1)} kWh hoy`;
+    $(".use").hidden = watts === null && kwh === null;
   }
 
   _renderSurplus($) {
@@ -386,12 +404,9 @@ class PiscinaCard extends HTMLElement {
     $(".hours").hidden = !c.hours;
     if (!c.hours) return;
     const value = this._number("hours");
-    $(".hours b").textContent = value === null ? "—" : `${this._format(value, 1)} h`;
-    $(".hours .note").textContent = value === null ? "sin datos" : `de ${this._format(c.target_hours, 1)} h`;
-    $(".hours .label").textContent = value !== null && value >= c.target_hours ? "Completado" : "Depurado hoy";
-    const done = value === null ? 0 : clamp(value / c.target_hours, 0, 1);
-    $(".arc").style.strokeDashoffset = RING * (1 - done);
-    $(".arc").style.opacity = done ? 1 : 0;
+    $(".hours b").textContent = value === null ? "Horas sin datos" : `${this._format(value, 1)} h depuradas hoy`;
+    $(".hours .note").textContent = value !== null && value >= c.target_hours ? "Completado" : `de ${this._format(c.target_hours, 1)} h`;
+    $(".fill").style.width = `${value === null ? 0 : clamp((value / c.target_hours) * 100, 0, 100)}%`;
   }
 
   _renderButton($, key) {
@@ -400,14 +415,11 @@ class PiscinaCard extends HTMLElement {
     if (button.hidden) return;
     const state = this._state(key)?.state;
     const on = this._isOn(key);
-    const asking = key === "pump" && this._asking;
     button.disabled = !state || state === "unavailable";
-    button.classList.toggle("on", on && !asking);
-    button.classList.toggle("ask", asking);
+    button.classList.toggle("on", on);
     button.setAttribute("aria-pressed", String(on));
-    const words = key === "light" ? ["Encendida", "Apagada"] : key === "robot" ? ["Limpiando", "Parado"] : ["Encendido", "Apagado"];
-    button.querySelector(".state").textContent =
-      asking ? (on ? "¿Apagar?" : "¿Encender?") : button.disabled ? "Sin conexión" : words[on ? 0 : 1];
+    const words = key === "light" ? ["Encendida", "Apagada"] : ["Limpiando", "Parado"];
+    button.querySelector(".state").textContent = button.disabled ? "Sin conexión" : words[on ? 0 : 1];
   }
 
   _onClick(ev) {

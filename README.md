@@ -10,13 +10,13 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 
 Las capturas usan datos de ejemplo.
 
-- Usa los colores de tu tema, claro u oscuro.
-- El anillo muestra las horas depuradas hoy frente al objetivo. Una luz lo recorre mientras el motor está en marcha.
+- La parte de arriba se llena de color cuando el motor está en marcha y queda neutra cuando está parado. Usa los colores de tu tema, claro u oscuro.
+- La barra muestra las horas depuradas hoy frente al objetivo. Un brillo la recorre mientras el motor está en marcha; es el único movimiento continuo.
 - El pH se compara con el rango ideal: correcto, bajo o alto. Una lectura fuera de 6,4–8,4 sale como dudosa.
 - Con `schedule` dice cuándo arranca o para el motor, y avisa si está parado en su horario. Es solo informativo: no lo enciende ni lo apaga.
 - Avisa cuando sobra energía solar y el motor está parado.
 - Si la temperatura lleva horas sin cambiar, la tarjeta lo dice en vez de darla por buena.
-- El motor pide un segundo toque para encenderse o apagarse.
+- El botón redondo es el motor. Pide un segundo toque para encenderse o apagarse.
 - Al tocar la temperatura, el pH o las horas se abre su historial.
 
 ### Instalación con HACS / Marketplace
