@@ -9,9 +9,11 @@ const CONFIG = {
   temperature: "sensor.t", ph: "input_number.ph", hours: "sensor.h", target_hours: 6,
 };
 
+const FULL = { energy: "sensor.kwh", surplus: "sensor.sol", schedule: "00:00-23:59" };
+
 (async () => {
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 420, height: 480 }, deviceScaleFactor: 2 });
+  const page = await browser.newPage({ viewport: { width: 420, height: 640 }, deviceScaleFactor: 2 });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.setContent(`<!doctype html><style>
@@ -25,27 +27,33 @@ const CONFIG = {
 
   const show = (states = {}, config = {}, opts = {}) => page.evaluate(({ states, config, opts }) => {
     const now = new Date(Date.now() - (opts.tempAgeH || 0) * 3600000).toISOString();
-    const base = { "switch.motor": "off", "sensor.w": "667.6", "light.luz": "off", "switch.robot": "off", "sensor.t": "27.4", "input_number.ph": "7.4", "sensor.h": "3.5", "sun.sun": "above_horizon", ...states };
+    const base = { "switch.motor": "off", "sensor.w": "667.6", "light.luz": "off", "switch.robot": "off", "sensor.t": "27.4", "input_number.ph": "7.4", "sensor.h": "3.5", "sun.sun": "above_horizon", "sensor.kwh": "2.31", "sensor.sol": "0", ...states };
     const all = {};
     for (const [k, v] of Object.entries(base)) if (v !== null) all[k] = { state: v, last_updated: now, attributes: k === "sensor.t" ? { unit_of_measurement: "°C" } : {} };
-    window.calls = []; window.info = [];
+    window.calls = []; window.info = []; window.ws = 0;
     document.body.className = opts.dark ? "dark" : "";
     const card = document.createElement("piscina-card");
     card.addEventListener("hass-more-info", (e) => window.info.push(e.detail.entityId));
     card.setConfig(config);
-    card.hass = { states: all, locale: { language: "es" }, callService: (...a) => window.calls.push(a) };
+    card.hass = { states: all, locale: { language: "es" }, config: { time_zone: "Europe/Madrid" },
+      callWS: async (msg) => {
+        window.ws++;
+        if (opts.wsFails) throw new Error("sin historial");
+        const v = [7.32, 7.41, 7.38, 22, 7.5, 7.62, 7.55, 7.4], t0 = Date.parse(msg.start_time) / 1000;
+        return { [msg.entity_ids[0]]: v.map((n, i) => ({ s: String(n), lu: t0 + i * 80000 })) };
+      }, callService: (...a) => window.calls.push(a) };
     document.querySelector("#host").replaceChildren(card);
   }, { states, config: { ...CONFIG, ...config }, opts });
   const text = (sel) => page.locator(`piscina-card ${sel}`).innerText();
   const shot = async (name) => { if (shots) { await page.waitForTimeout(2600); await page.locator("piscina-card").screenshot({ path: path.join(shots, name) }); } };
 
-  await show({ "switch.motor": "on" });
+  await show({ "switch.motor": "on" }, FULL);
   assert.equal(await text(".status"), "Depurando · 668 W");
   assert.equal(await text(".temp b"), "27,4 °C");
   assert.equal(await text(".ph .note"), "En su punto");
   await shot("dia.png");
 
-  await show({ "switch.motor": "on", "light.luz": "on", "sun.sun": "below_horizon" }, {}, { dark: true });
+  await show({ "switch.motor": "on", "light.luz": "on", "switch.robot": "on", "sun.sun": "below_horizon" }, FULL, { dark: true });
   await shot("noche.png");
 
   // Motor parado: no enseña el último consumo guardado. Temperatura vieja: avisa.
@@ -85,6 +93,40 @@ const CONFIG = {
   assert.equal(await text(".actions .pump"), "Motor");
   assert.deepEqual(await page.evaluate(() => window.calls), []);
 
+  // Horario, en la zona horaria de Home Assistant (11:00 UTC = 12:00 en Madrid en invierno).
+  const at = async (iso, states, config) => {
+    await page.clock.setFixedTime(new Date(iso));
+    await show(states, { schedule: "11:30-13:30", energy: "sensor.kwh", surplus: "sensor.sol", ...config });
+    return text(".when");
+  };
+  assert.equal(await at("2026-12-29T11:00:00Z", { "switch.motor": "on" }), "Para a las 13:30");
+  assert.equal(await text(".energy"), "2,3 kWh hoy");
+  assert.match(await at("2026-12-29T11:00:00Z", {}), /^Parado en su horario/);
+  assert.equal(await at("2026-12-29T09:00:00Z", {}), "Arranca a las 11:30");
+  assert.equal(await at("2026-12-29T18:00:00Z", {}), "Arranca mañana a las 11:30");
+  assert.equal(await at("2026-12-29T18:00:00Z", { "switch.motor": "on" }), "En marcha fuera de horario");
+  assert.equal(await at("2026-12-29T00:30:00Z", { "switch.motor": "on" }, { schedule: "23:00-02:00" }), "Para a las 02:00");
+  assert.equal(await at("2026-12-29T14:00:00Z", {}, { schedule: "8:00-10:00, 16:00-18:00" }), "Arranca a las 16:00");
+  await assert.rejects(show({}, { schedule: "25:00-26:00" }), /schedule/);
+
+  // Excedente solar: solo con el motor parado y por encima del umbral.
+  await at("2026-12-29T09:00:00Z", { "sensor.sol": "3240", "switch.robot": "on" });
+  assert.match(await text(".sunny"), /Sobran 3240 W|Sobran 3\.240 W/);
+  await shot("excedente.png");
+  await at("2026-12-29T09:00:00Z", { "sensor.sol": "3240", "switch.motor": "on" });
+  assert.ok(await page.locator("piscina-card .sunny").isHidden());
+  await at("2026-12-29T09:00:00Z", { "sensor.sol": "900" });
+  assert.ok(await page.locator("piscina-card .sunny").isHidden());
+
+  // Evolución del pH: descarta la lectura imposible (22) y no insiste en cada cambio.
+  assert.equal(await text(".range"), "Entre 7,32 y 7,62");
+  await page.evaluate(() => { const c = document.querySelector("piscina-card"); for (let i = 0; i < 5; i++) c.hass = c._hass; });
+  assert.equal(await page.evaluate(() => window.ws), 1);
+  await show({}, {}, { wsFails: true });
+  assert.ok(await page.locator("piscina-card .history").isHidden());
+  await show({}, { duck: false });
+  assert.ok(await page.locator("piscina-card .duck").isHidden());
+
   // Nombre con HTML: se muestra como texto. Entidades opcionales: se ocultan.
   await show({}, { name: "<img src=x onerror=window.pwn=1>", light: undefined, ph: undefined });
   assert.equal(await page.evaluate(() => window.pwn), undefined);
@@ -93,7 +135,7 @@ const CONFIG = {
 
   // Sin desbordes en móvil estrecho.
   await page.setViewportSize({ width: 320, height: 480 });
-  await show({ "input_number.ph": "7.9", "switch.motor": "on" });
+  await show({ "input_number.ph": "7.9", "switch.motor": "on", "switch.robot": "on" }, FULL);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 320));
   await shot("estrecha.png");
 

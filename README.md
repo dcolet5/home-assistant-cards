@@ -4,15 +4,19 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 
 ## Piscina
 
-| Día, depurando | Noche, con la luz | Con avisos |
-|---|---|---|
-| ![Tarjeta de día](docs/dia.png) | ![Tarjeta de noche](docs/noche.png) | ![Tarjeta con avisos](docs/avisos.png) |
+| Día, depurando | Noche, con luz y robot | Sobra sol | Con avisos |
+|---|---|---|---|
+| ![Tarjeta de día](docs/dia.png) | ![Tarjeta de noche](docs/noche.png) | ![Tarjeta con excedente solar](docs/excedente.png) | ![Tarjeta con avisos](docs/avisos.png) |
 
 Las capturas usan datos de ejemplo.
 
 - El agua se mueve más deprisa y salen burbujas cuando el motor está en marcha.
-- El cielo cambia de día a noche con `sun.sun`, y el agua se ilumina al encender la luz.
+- Hay sol o luna según `sun.sun`, el agua se ilumina al encender la luz y el robot recorre el fondo mientras limpia.
+- Un patito flota en el agua. Se quita con `duck: false`.
 - El pH se compara con el rango ideal. Una lectura fuera de 6,4–8,4 sale como dudosa.
+- Una gráfica muestra el pH de los últimos 7 días, sin las lecturas imposibles.
+- Con `schedule` dice cuándo arranca o para el motor, y avisa si está parado en su horario. Es solo informativo: no lo enciende ni lo apaga.
+- Avisa cuando sobra energía solar y el motor está parado.
 - Si la temperatura lleva horas sin cambiar, la tarjeta lo dice en vez de darla por buena.
 - El motor pide un segundo toque para encenderse o apagarse.
 - Al tocar la temperatura, el pH o las horas se abre su historial.
@@ -44,6 +48,9 @@ temperature: sensor.piscina_temperatura
 ph: input_number.piscina_ph
 hours: sensor.piscina_horas_hoy
 target_hours: 6
+schedule: "11:30-17:30"
+energy: sensor.piscina_motor_energia_hoy
+surplus: sensor.excedente_solar
 ```
 
 | Opción | Por defecto | Qué es |
@@ -56,6 +63,11 @@ target_hours: 6
 | `temperature` | | Temperatura del agua |
 | `ph` | | pH del agua |
 | `hours` | | Horas de depuradora de hoy |
+| `energy` | | Consumo del motor hoy, en kWh |
+| `schedule` | | Horario del motor: `"11:30-13:30"`, o varios tramos separados por comas |
+| `surplus` | | Potencia solar sobrante, en W |
+| `surplus_min` | `1500` | Excedente a partir del cual avisa |
+| `duck` | `true` | Mostrar el patito |
 | `ph_min` / `ph_max` | `7.2` / `7.6` | Rango ideal de pH |
 | `target_hours` | `8` | Horas de depuradora que quieres al día |
 | `stale_hours` | `6` | Horas sin cambios para avisar de la temperatura |
