@@ -1,7 +1,7 @@
-/* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card y clima-card
+/* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card y luces-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "8.0.0";
+const VERSION = "9.0.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -2561,4 +2561,320 @@ if (!customElements.get("clima-card")) {
     documentationURL: "https://github.com/dcolet5/home-assistant-cards",
   });
   console.info(`clima-card ${VERSION}`);
+}
+
+/* ---------------------------------------------------------------- luces-card */
+
+const LIGHT_HOLD_MS = 8000;
+const LONG_PRESS_MS = 500;
+
+const LIGHTS_STYLE = `
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+    --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --lit: #fbbf24; --warn: #fb923c; --blue: #38bdf8; }
+  ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  button:disabled { cursor: not-allowed; }
+  svg { display: block; }
+  .root { position: relative; overflow: hidden; height: 100%; box-sizing: border-box; align-content: start; padding: 16px;
+    border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14; background: var(--bg);
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .title { min-width: 0; }
+  .name { font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .summary { font-size: 13px; color: var(--muted); }
+  .summary.on { color: var(--lit); font-weight: 600; }
+  .alloff { flex: none; display: flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 99px; font-size: 13px; font-weight: 600; background: #ffffff1f; transition: opacity .3s; }
+  .alloff svg { width: 17px; height: 17px; }
+  .alloff:disabled { opacity: .35; }
+  .notice { padding: 9px 13px; border-radius: 12px; font-weight: 600; color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+
+  .groups { display: grid; gap: 12px; }
+  .group { display: grid; gap: 8px; }
+  .group h3 { margin: 0; font-size: 13px; font-weight: 400; color: var(--muted); }
+  .tiles { display: grid; grid-auto-flow: dense; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .tile { position: relative; overflow: hidden; border-radius: 15px; background: var(--panel); transition: background .4s, box-shadow .4s; --glow: var(--lit); }
+  .tile.wide { grid-column: 1 / -1; }
+  .tile.on { background: linear-gradient(120deg, color-mix(in srgb, var(--glow) 30%, transparent), color-mix(in srgb, var(--glow) 9%, transparent)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--glow) 42%, transparent); }
+  .toggle { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 0 10px; width: 100%; padding: 11px 12px;
+    touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .toggle:not(:disabled):active .bulb { transform: scale(.92); }
+  .bulb { grid-row: span 2; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #ffffff14; color: #94a3b8; transition: background .4s, color .4s, transform .15s; --mdc-icon-size: 21px; }
+  .bulb svg { width: 21px; height: 21px; }
+  .on .bulb { background: var(--glow); color: #1b2a3f; animation: glow 3.500s ease-in-out infinite; }
+  @keyframes glow { 0%, 100% { box-shadow: 0 0 8px color-mix(in srgb, var(--glow) 40%, transparent); } 50% { box-shadow: 0 0 20px color-mix(in srgb, var(--glow) 75%, transparent); } }
+  .toggle b { align-self: end; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toggle small { align-self: start; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .on .toggle small { color: #e2e8f0; }
+  .on.long .toggle small { color: var(--warn); font-weight: 600; }
+  .gone { opacity: .5; }
+
+  .dimmer { display: block; padding: 0 12px 12px; }
+  input { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 26px; margin: 0; background: none; cursor: pointer; touch-action: pan-y; border-radius: 8px; }
+  input::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--fill) var(--level), #ffffff1f var(--level)); }
+  input::-moz-range-track { height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--fill) var(--level), #ffffff1f var(--level)); }
+  input::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -6px; border-radius: 50%; background: #f1f5f9; box-shadow: 0 1px 5px #0008; }
+  input::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: #f1f5f9; box-shadow: 0 1px 5px #0008; }
+  .tile { --fill: #64748b; } .tile.on { --fill: var(--glow); }
+  [hidden] { display: none !important; }
+
+  @container (max-width: 335px) {
+    .root { padding: 14px; }
+    .toggle { grid-template-columns: 32px minmax(0, 1fr); gap: 0 8px; padding: 10px 9px; }
+    .bulb { width: 32px; height: 32px; }
+  }
+  @container (max-width: 300px) { .tiles { grid-template-columns: minmax(0, 1fr); } }
+  @media (prefers-reduced-motion: reduce) { .on .bulb { animation: none; } }
+`;
+
+const LIGHTS_TEMPLATE = `
+  <style>${LIGHTS_STYLE}</style>
+  <ha-card>
+    <div class="root">
+      <div class="head">
+        <div class="title"><div class="name"></div><div class="summary"></div></div>
+        <button class="alloff">${plainIcon(CLIMATE_ICONS.off)}Apagar todas</button>
+      </div>
+      <div class="notice" role="alert" hidden></div>
+      <div class="groups"></div>
+    </div>
+  </ha-card>
+`;
+
+class LucesCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = LIGHTS_TEMPLATE;
+    this._pending = new Map();
+    this._tiles = [];
+    const root = this.shadowRoot;
+    root.addEventListener("click", (ev) => this._click(ev));
+    root.addEventListener("input", (ev) => this._slide(ev, false));
+    root.addEventListener("change", (ev) => this._slide(ev, true));
+    // Pulsación larga: abre la ficha de la luz.
+    root.addEventListener("pointerdown", (ev) => {
+      const id = ev.target.closest?.(".toggle")?.dataset.entity;
+      this._held = false;
+      clearTimeout(this._press);
+      if (!id || ev.button) return;
+      this._from = [ev.clientX, ev.clientY];
+      this._press = setTimeout(() => {
+        this._held = true;
+        this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: id } }));
+      }, LONG_PRESS_MS);
+    });
+    root.addEventListener("pointermove", (ev) => {
+      if (this._from && Math.hypot(ev.clientX - this._from[0], ev.clientY - this._from[1]) > 10) clearTimeout(this._press);
+    });
+    for (const type of ["pointerup", "pointercancel", "pointerleave"]) root.addEventListener(type, () => clearTimeout(this._press));
+    root.addEventListener("contextmenu", (ev) => { if (ev.target.closest?.(".toggle")) ev.preventDefault(); });
+  }
+
+  setConfig(config) {
+    if (!Array.isArray(config?.lights) || !config.lights.length) throw new Error("Indica al menos una luz en lights");
+    const lights = config.lights.map((l) => (typeof l === "string" ? { entity: l } : l));
+    if (lights.some((l) => !/^(light|switch|input_boolean)\./.test(l?.entity ?? ""))) throw new Error("Cada elemento de lights necesita una entidad light, switch o input_boolean");
+    const merged = { name: "Luces", all_off: true, long_hours: 8, ...config, lights };
+    merged.long_hours = Number(merged.long_hours);
+    if (!Number.isFinite(merged.long_hours)) throw new Error("long_hours tiene que ser un número");
+    this._config = merged;
+    this._build();
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  connectedCallback() {
+    this._timer = setInterval(() => this._render(), 30000);
+    this._render();
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    clearTimeout(this._press);
+    clearTimeout(this._noticeTimer);
+  }
+
+  getCardSize() { return 2 + Math.ceil((this._config?.lights.length ?? 2) / 2); }
+  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+
+  static getStubConfig(hass) {
+    const ids = Object.keys(hass?.states ?? {}).filter((id) => id.startsWith("light.") && hass.states[id].state !== "unavailable" && !hass.states[id].attributes?.entity_id);
+    return { lights: ids.slice(0, 6).map((entity) => ({ entity })) };
+  }
+
+  static getConfigForm() {
+    const labels = { name: "Nombre", lights: "Luces", all_off: "Botón de apagar todas", long_hours: "Avisar si lleva encendida (horas; 0 para no avisar)" };
+    return {
+      schema: [
+        { name: "name", selector: { text: {} } },
+        { name: "lights", required: true, selector: { object: { multiple: true, label_field: "name", description_field: "entity", fields: {
+          entity: { label: "Luz", required: true, selector: { entity: { filter: { domain: ["light", "switch", "input_boolean"] } } } },
+          name: { label: "Nombre", selector: { text: {} } }, group: { label: "Zona", selector: { text: {} } }, icon: { label: "Icono", selector: { icon: {} } },
+        } } } },
+        { name: "all_off", selector: { boolean: {} } },
+        { name: "long_hours", selector: { number: { min: 0, max: 72, step: 1, mode: "box" } } },
+      ],
+      computeLabel: (field) => labels[field.name] ?? field.name,
+    };
+  }
+
+  /* ---- lectura ---- */
+
+  _read(light) {
+    const stateObj = this._hass.states[light.entity];
+    const attr = stateObj?.attributes ?? {};
+    const works = Boolean(stateObj) && !["unavailable", "unknown"].includes(stateObj.state);
+    const real = { on: works && stateObj.state === "on", level: works && stateObj.state === "on" && attr.brightness ? Math.max(1, Math.round((attr.brightness / 255) * 100)) : 0 };
+    const pending = this._pending.get(light.entity);
+    const reached = pending && real.on === pending.on && (pending.level === undefined || Math.abs(real.level - pending.level) <= 1);
+    if (pending && !pending.dragging && (reached || Date.now() > pending.until)) this._pending.delete(light.entity);
+    const wanted = works ? this._pending.get(light.entity) : null;
+    const on = wanted?.on ?? real.on;
+    return {
+      works, on, dims: works && (attr.supported_color_modes ?? []).some((m) => m !== "onoff"),
+      level: on ? wanted?.level ?? real.level : 0,
+      since: on && !wanted ? new Date(stateObj.last_changed).getTime() : NaN,
+      color: on && attr.color_mode !== "color_temp" && Array.isArray(attr.rgb_color) ? `rgb(${attr.rgb_color.map(Number).join(",")})` : "",
+      name: light.name || attr.friendly_name || light.entity,
+    };
+  }
+
+  _time(ms) {
+    const minutes = Math.floor(ms / 60000);
+    if (!(minutes >= 1)) return "";
+    if (minutes < 60) return `${minutes} min`;
+    if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} h`;
+    return `${Math.floor(minutes / 1440)} días`;
+  }
+
+  /* ---- acciones ---- */
+
+  _click(ev) {
+    const button = ev.target.closest?.("button");
+    if (!button || button.disabled || !this._hass) return;
+    if (this._held) {
+      this._held = false;
+      return;
+    }
+    if (button.classList.contains("alloff")) {
+      const ids = this._config.lights.filter((l) => this._read(l).on).map((l) => l.entity);
+      if (ids.length) this._send(ids, false);
+      return;
+    }
+    const light = this._config.lights.find((l) => l.entity === button.dataset.entity);
+    if (light) this._send([light.entity], !this._read(light).on);
+  }
+
+  _slide(ev, done) {
+    const id = ev.target.dataset?.entity;
+    if (!id || !this._hass) return;
+    const level = Number(ev.target.value);
+    if (done) this._send([id], level > 0, level || undefined);
+    else {
+      this._pending.set(id, { on: level > 0, level, dragging: true });
+      this._render();
+    }
+  }
+
+  async _send(ids, on, level) {
+    const entry = { on, level, until: Date.now() + LIGHT_HOLD_MS };
+    for (const id of ids) this._pending.set(id, entry);
+    this._render();
+    setTimeout(() => this._render(), LIGHT_HOLD_MS + 100);
+    try {
+      if (level) await this._hass.callService("light", "turn_on", { entity_id: ids[0], brightness_pct: level });
+      else await this._hass.callService("homeassistant", on ? "turn_on" : "turn_off", { entity_id: ids });
+    } catch {
+      for (const id of ids) if (this._pending.get(id) === entry) this._pending.delete(id);
+      const notice = this.shadowRoot.querySelector(".notice");
+      notice.textContent = "No se ha podido hacer el cambio";
+      notice.hidden = false;
+      clearTimeout(this._noticeTimer);
+      this._noticeTimer = setTimeout(() => { notice.hidden = true; }, 6000);
+      this._render();
+    }
+  }
+
+  /* ---- pintado ---- */
+
+  _build() {
+    const groups = new Map();
+    this._tiles = this._config.lights.map((light) => {
+      const tile = document.createElement("div");
+      tile.className = "tile";
+      tile.innerHTML = `<button class="toggle"><span class="bulb">${icon("light")}</span><b></b><small></small></button><label class="dimmer" hidden><input type="range" min="0" max="100" step="1"></label>`;
+      tile.querySelector(".toggle").dataset.entity = light.entity;
+      tile.querySelector("input").dataset.entity = light.entity;
+      if (light.icon) {
+        const image = document.createElement("ha-icon");
+        image.setAttribute("icon", light.icon);
+        image.icon = light.icon;
+        tile.querySelector(".bulb").replaceChildren(image);
+      }
+      const key = light.group ?? "";
+      groups.set(key, [...(groups.get(key) ?? []), tile]);
+      return tile;
+    });
+    const box = this.shadowRoot.querySelector(".groups");
+    box.replaceChildren(...[...groups].map(([name, tiles]) => {
+      const group = document.createElement("div");
+      group.className = "group";
+      if (name) group.append(Object.assign(document.createElement("h3"), { textContent: name }));
+      const grid = Object.assign(document.createElement("div"), { className: "tiles" });
+      grid.append(...tiles);
+      group.append(grid);
+      return group;
+    }));
+  }
+
+  _render() {
+    if (!this._config || !this._hass) return;
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    const lights = this._config.lights.map((l) => this._read(l));
+    const lit = lights.filter((l) => l.on).length;
+    $(".name").textContent = this._config.name;
+    $(".summary").textContent = !lit ? "Todo apagado" : lit === 1 ? "1 encendida" : `${lit} encendidas`;
+    $(".summary").classList.toggle("on", lit > 0);
+    $(".alloff").hidden = !this._config.all_off;
+    $(".alloff").disabled = !lit;
+
+    lights.forEach((light, i) => {
+      const tile = this._tiles[i];
+      const spent = Date.now() - light.since;
+      const slider = tile.querySelector("input");
+      tile.classList.toggle("on", light.on);
+      tile.classList.toggle("wide", light.dims);
+      tile.classList.toggle("gone", !light.works);
+      tile.classList.toggle("long", this._config.long_hours > 0 && spent >= this._config.long_hours * HOUR_MS);
+      tile.style.setProperty("--glow", light.color || "var(--lit)");
+      tile.querySelector("b").textContent = light.name;
+      tile.querySelector("small").textContent = !light.works ? "Sin conexión" : !light.on ? "Apagada"
+        : [light.dims && light.level ? `${light.level} %` : "", this._time(spent) && `Lleva ${this._time(spent)}`].filter(Boolean).join(" · ") || "Encendida";
+      tile.querySelector(".toggle").disabled = !light.works;
+      tile.querySelector(".toggle").setAttribute("aria-pressed", String(light.on));
+      tile.querySelector(".dimmer").hidden = !light.dims;
+      slider.setAttribute("aria-label", `Intensidad de ${light.name}`);
+      if (Number(slider.value) !== light.level) slider.value = light.level;
+      // El color llega hasta el centro del tirador.
+      slider.style.setProperty("--level", `calc(11px + (100% - 22px) * ${light.level / 100})`);
+    });
+  }
+}
+
+if (!customElements.get("luces-card")) {
+  customElements.define("luces-card", LucesCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "luces-card",
+    name: "Luces",
+    description: "Todas las luces por zonas, con intensidad, tiempo encendidas y un botón para apagarlas todas.",
+    documentationURL: "https://github.com/dcolet5/home-assistant-cards",
+  });
+  console.info(`luces-card ${VERSION}`);
 }

@@ -7,6 +7,7 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 - [El tiempo](#el-tiempo): ahora, viento, próximas 24 horas y previsión por días.
 - [Cámaras](#cámaras): una en grande, las demás en pequeño y las detecciones del día.
 - [Climatización](#climatización): calefacción y aire acondicionado, con el objetivo, los modos y el día.
+- [Luces](#luces): todas por zonas, con intensidad y un botón para apagarlas.
 
 ## Instalación
 
@@ -265,6 +266,46 @@ zones:
 | `name` | `Climatización` | Título de la tarjeta |
 | `outdoor` | | Sensor de temperatura exterior |
 
+## Luces
+
+| Encendidas | Todo apagado |
+|---|---|
+| ![Tarjeta de luces con cuatro encendidas](docs/luces-encendidas.png) | ![Tarjeta de luces con todo apagado](docs/luces-apagadas.png) |
+
+Las capturas usan datos de ejemplo.
+
+- Un toque enciende o apaga; una pulsación larga abre la ficha de la luz.
+- Las luces regulables llevan una barra de intensidad. Al llevarla a cero se apagan.
+- Dice cuánto lleva encendida cada una y lo marca en naranja si son muchas horas.
+- El botón **Apagar todas** solo manda la orden a las que están encendidas.
+- Las luces de color se pintan con su color.
+
+### Configuración
+
+```yaml
+type: custom:luces-card
+name: Luces
+lights:
+  - entity: light.salon
+    name: Salón
+    group: Casa
+    icon: mdi:ceiling-light
+  - entity: switch.lampara_despacho
+    name: Despacho
+    group: Casa
+  - entity: light.foco_jardin
+    name: Foco jardín
+    group: Fuera
+```
+
+| Opción | Por defecto | Qué es |
+|---|---|---|
+| `lights` | | Lista de luces: `light`, `switch` o `input_boolean`. Obligatoria |
+| `all_off` | `true` | Mostrar el botón de apagar todas |
+| `long_hours` | `8` | Horas encendida para marcarla en naranja; `0` para no avisar |
+
+De cada luz solo hace falta `entity`. `name` cambia el nombre, `group` la pone en una zona e `icon` cambia el icono.
+
 ## Pruebas
 
 Con [Playwright](https://playwright.dev) instalado:
@@ -275,6 +316,7 @@ node test/energia-card.test.cjs
 node test/tiempo-card.test.cjs
 node test/camaras-card.test.cjs
 node test/clima-card.test.cjs
+node test/luces-card.test.cjs
 ```
 
 ## Licencia
