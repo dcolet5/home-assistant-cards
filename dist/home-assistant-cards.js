@@ -1,7 +1,7 @@
-/* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card, salud-card y wifi-card
+/* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card, salud-card, wifi-card y movil-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "13.0.0";
+const VERSION = "14.0.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -4529,4 +4529,266 @@ if (!customElements.get("wifi-card")) {
     documentationURL: "https://github.com/dcolet5/home-assistant-cards",
   });
   console.info(`wifi-card ${VERSION}`);
+}
+
+/* ----------------------------------------------------------------- movil-card */
+
+const MOBILE_REFRESH_MS = 15000;
+const MOBILE_ICONS = {
+  home: ENERGY_ICONS.home,
+  pool: '<path d="M8 15V6.500a2 2 0 0 1 4 0M14 15V6.500a2 2 0 0 1 4 0M8 9.500h6M8 12.500h6M3 18.500c1.500 0 1.500 1 3 1s1.500-1 3-1 1.500 1 3 1 1.500-1 3-1 1.500 1 3 1 1.500-1 3-1"/>',
+  bin: '<path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 13h9l1-13M10.500 11v5.500M13.500 11v5.500"/>',
+  open: '<path d="m7 10 5 5 5-5"/>',
+};
+
+const mobileNumber = (hass, id) => {
+  const raw = id ? hass.states[id]?.state : null;
+  return raw === undefined || raw === null || String(raw).trim() === "" || !Number.isFinite(Number(raw)) ? null : Number(raw);
+};
+const mobileWatts = (hass, id) => {
+  const value = mobileNumber(hass, id);
+  return value === null ? null : hass.states[id].attributes?.unit_of_measurement === "kW" ? value * 1000 : value;
+};
+const mobileDegrees = (hass, value) => (value === null ? "—" : `${formatNumber(hass, value, 1)}°`);
+const mobileItems = (list) => (list ?? []).map((i) => (typeof i === "string" ? { entity: i } : i));
+
+// Resumen de cada tarjeta: título, dato, detalle, icono y tono (on, hot, cold, warn, good o nada).
+const MOBILE_SUMMARY = {
+  "alarma-card": (hass, c) => {
+    const state = hass.states[c.entity]?.state;
+    const [value, kind] = ALARM_STATES[state] ?? ["Sin conexión", "wait"];
+    const open = mobileItems(c.sensors).filter((s) => hass.states[s.entity]?.state === "on" && ["door", "window", "opening", "garage_door"].includes(hass.states[s.entity].attributes?.device_class)).length;
+    return { title: "Alarma", value, note: open ? `${open} ${open === 1 ? "abierta" : "abiertas"}` : "", icon: plainIcon(ALARM_ICONS[kind === "armed" ? "safe" : kind === "off" ? "shield" : "alert"]), tone: { armed: "good", off: "" }[kind] ?? "warn", loud: !["armed", "off"].includes(kind) };
+  },
+  "clima-card": (hass, c) => {
+    const zones = (c.zones ?? [{ entity: c.entity }]).map((z) => (typeof z === "string" ? { entity: z } : z)).map((z) => {
+      const { state, attributes = {} } = hass.states[z.entity] ?? {};
+      const works = Boolean(state) && !["unavailable", "unknown"].includes(state);
+      return { name: z.name || attributes.friendly_name || z.entity, works, state, action: attributes.hvac_action, now: works && Number.isFinite(attributes.current_temperature) ? attributes.current_temperature : null };
+    });
+    const shown = zones.find((z) => z.now !== null);
+    const on = zones.find((z) => z.works && z.state !== "off");
+    const doing = on ? CLIMATE_ACTIONS[on.action] ?? [CLIMATE_MODES[on.state]?.[0] ?? on.state, CLIMATE_MODES[on.state]?.[2] ?? ""] : null;
+    return { title: shown?.name ?? "Clima", value: mobileDegrees(hass, shown?.now ?? null), note: on ? `${on === shown ? "" : `${on.name}: `}${doing[0]}` : zones.some((z) => z.works) ? "Apagado" : "Sin conexión", icon: plainIcon(CLIMATE_ICONS.flame), tone: { hot: "hot", cold: "cold", air: "cold" }[doing?.[1]] ?? "" };
+  },
+  "luces-card": (hass, c) => {
+    const lights = mobileItems(c.lights).map((l) => hass.states[l.entity]?.state);
+    const lit = lights.filter((s) => s === "on").length;
+    const down = lights.filter((s) => !s || ["unavailable", "unknown"].includes(s)).length;
+    return { title: "Luces", value: lit ? `${lit} ${lit === 1 ? "encendida" : "encendidas"}` : down === lights.length ? "Sin conexión" : "Apagadas", note: down && down < lights.length ? `${down} sin conexión` : "", icon: plainIcon(ICONS.light), tone: lit ? "on" : "" };
+  },
+  "energia-card": (hass, c) => {
+    const [house, solar, grid] = [c.house, c.solar, c.grid_import].map((id) => mobileWatts(hass, id));
+    const own = !(house > 0) ? null : grid !== null ? house - grid : solar;
+    const share = own === null ? null : Math.round(clamp(own / house, 0, 1) * 100);
+    const value = house === null ? "—" : house >= 1000 ? `${formatNumber(hass, house / 1000, 2)} kW` : `${formatNumber(hass, house, 0)} W`;
+    return { title: "Consumo", value, note: share === null ? "" : `${share} % solar`, icon: plainIcon(MOBILE_ICONS.home), tone: share === null ? "" : share >= 50 ? "on" : "cold" };
+  },
+  "piscina-card": (hass, c) => {
+    const state = hass.states[c.pump]?.state;
+    const hours = mobileNumber(hass, c.hours);
+    const target = Number(c.target_hours ?? DEFAULTS.target_hours);
+    return { title: c.name || "Piscina", value: { on: "En marcha", off: "Parada" }[state] ?? "Sin conexión", note: hours === null ? "" : `${formatNumber(hass, hours, 1)} de ${formatNumber(hass, target, 1)} h`, icon: plainIcon(MOBILE_ICONS.pool), tone: state === "on" ? "good" : "" };
+  },
+  "tiempo-card": (hass, c) => {
+    const [low, high] = [c.temperature_min, c.temperature_max].map((id) => mobileNumber(hass, id));
+    const sky = hass.states[c.weather];
+    const own = Number.isFinite(sky?.attributes?.temperature) ? sky.attributes.temperature : null;
+    const works = sky && !["unavailable", "unknown"].includes(sky.state);
+    return { title: "Fuera", value: mobileDegrees(hass, mobileNumber(hass, c.temperature) ?? own), note: low !== null && high !== null ? `${mobileDegrees(hass, low)} a ${mobileDegrees(hass, high)}` : "", icon: works ? skyIcon(sky.state) : plainIcon(ICONS.sun), tone: "" };
+  },
+  "dia-card": (hass, c) => {
+    const { message, start_time: start } = hass.states[c.bins]?.attributes ?? {};
+    const day = (ms) => new Date(ms).toLocaleDateString("sv-SE", { timeZone: hass.config?.time_zone });
+    const date = String(start ?? "").slice(0, 10);
+    const when = !date ? "" : date <= day(Date.now()) ? "Hoy" : date === day(Date.now() + DAY_MS) ? "Mañana"
+      : new Intl.DateTimeFormat(hass.locale?.language || "es", { weekday: "long", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`)).replace(/^./, (l) => l.toUpperCase());
+    return { title: "Basura", value: message || "Nada previsto", note: message ? when : "", icon: plainIcon(MOBILE_ICONS.bin), tone: message && when === "Hoy" ? "on" : "" };
+  },
+  "wifi-card": (hass, c) => {
+    const states = mobileItems(c.zones).map((z) => hass.states[z.entity]?.state);
+    const up = states.filter((s) => WIFI_UP.includes(s)).length;
+    const cut = [c.internet, c.router].some((id) => id && WIFI_DOWN.includes(hass.states[id]?.state));
+    return { title: "Internet", value: cut ? "Sin conexión" : "Funciona", note: states.length ? `Wifi: ${up} de ${states.length}` : "", icon: plainIcon(WIFI_ICONS.wifi), tone: cut || up < states.length ? "warn" : "cold", loud: cut };
+  },
+  "salud-card": (hass, c) => ({ title: "Salud", value: c.name || "Salud de la casa", note: "", icon: plainIcon(HEALTH_ICONS.broken), tone: "" }),
+};
+
+const MOBILE_STYLE = `
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --blue: #38bdf8; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  svg { display: block; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+  .tile { position: relative; min-width: 0; display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 0 11px; min-height: 76px; box-sizing: border-box; padding: 11px 12px;
+    border-radius: 18px; background: var(--bg); box-shadow: inset 0 0 0 1px #ffffff14; --tone: #94a3b8; transition: box-shadow .25s; }
+  .tile.on { --tone: #fbbf24; } .tile.hot { --tone: #fb923c; } .tile.cold { --tone: #38bdf8; } .tile.warn { --tone: #fbbf24; } .tile.good { --tone: #34d399; }
+  .tile[aria-expanded="true"] { box-shadow: inset 0 0 0 2px #e2e8f0; }
+  .mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; color: var(--tone); background: color-mix(in srgb, var(--tone) 18%, transparent); }
+  .mark svg { width: 23px; height: 23px; }
+  .i-sun, .i-bolt { stroke: #fbbf24; } .i-moon { stroke: #fde68a; } .i-cloud { stroke: #cbd5e1; }
+  .i-rain { stroke: var(--blue); } .i-snow { stroke: #e0f2fe; stroke-width: 2.600; } .i-fog, .i-wind { stroke: #94a3b8; }
+  .words { min-width: 0; }
+  .words small, .words b, .words span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .words small, .words span { font-size: 12px; color: var(--muted); }
+  .words b { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .loud .words b { color: var(--tone); }
+  .camera { grid-column: 1 / -1; display: block; padding: 0; overflow: hidden; aspect-ratio: 16 / 9; background: #0b1320; }
+  .camera img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .camera::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14; background: linear-gradient(transparent 60%, #0b1320cc); }
+  .camera[aria-expanded="true"]::after { box-shadow: inset 0 0 0 2px #e2e8f0; }
+  .camera .words { position: absolute; z-index: 1; left: 14px; right: 14px; bottom: 10px; }
+  .camera .words span { color: #dbe4ee; }
+  .full { grid-column: 1 / -1; min-width: 0; animation: show .25s ease-out; }
+  @keyframes show { from { opacity: 0; transform: translateY(-8px); } }
+  [hidden] { display: none !important; }
+  @container (max-width: 335px) { .tile:not(.camera) { grid-template-columns: 30px minmax(0, 1fr); gap: 0 8px; padding: 10px 8px; } .mark { width: 30px; height: 30px; } .mark svg { width: 19px; height: 19px; } .words b { font-size: 14px; } }
+  @media (prefers-reduced-motion: reduce) { .full { animation: none; } }
+`;
+
+class MovilCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = `<style>${MOBILE_STYLE}</style><div class="grid"></div>`;
+    this._open = -1;
+    this._grid = this.shadowRoot.querySelector(".grid");
+    this._grid.addEventListener("click", (ev) => {
+      const tile = ev.target.closest?.(".tile");
+      if (tile) this._toggle(this._tiles.indexOf(tile));
+    });
+  }
+
+  setConfig(config) {
+    const cards = config?.cards;
+    if (!Array.isArray(cards) || !cards.length) throw new Error("Indica las tarjetas en cards");
+    this._cards = cards.map((card) => {
+      const tag = String(card?.type ?? "").replace(/^custom:/, "");
+      if (tag !== "camaras-card" && !Object.hasOwn(MOBILE_SUMMARY, tag)) throw new Error(`movil-card no admite ${card?.type ?? "una tarjeta sin type"}`);
+      // Se prepara ya para que un error de configuración salga al guardar y no al tocar.
+      document.createElement(tag).setConfig(card);
+      return { tag, config: card };
+    });
+    this._full?.remove();
+    this._full = null;
+    this._open = -1;
+    this._tiles = this._cards.map(({ tag }) => {
+      const tile = document.createElement("button");
+      tile.className = tag === "camaras-card" ? "tile camera" : "tile";
+      tile.innerHTML = `${tag === "camaras-card" ? '<img alt="" hidden>' : '<span class="mark"></span>'}<span class="words"><small></small><b></b><span></span></span>`;
+      tile.setAttribute("aria-expanded", "false");
+      return tile;
+    });
+    this._grid.replaceChildren(...this._tiles);
+    this._shotAt = 0;
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    const card = this._full?.firstElementChild;
+    if (card) card.hass = hass;
+    this._render();
+    if (!this._shotAt) this._shoot();
+  }
+
+  connectedCallback() {
+    this._timer = setInterval(() => this._shoot(), MOBILE_REFRESH_MS);
+    this._wake = () => { if (!document.hidden) this._shoot(); };
+    document.addEventListener("visibilitychange", this._wake);
+    this._shoot();
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    document.removeEventListener("visibilitychange", this._wake);
+  }
+
+  getCardSize() { return 8; }
+  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+
+  _toggle(index) {
+    this._full?.remove();
+    this._full = null;
+    this._open = this._open === index ? -1 : index;
+    this._tiles.forEach((tile, i) => tile.setAttribute("aria-expanded", String(i === this._open)));
+    if (this._open < 0) return;
+    const { tag, config } = this._cards[index];
+    const card = document.createElement(tag);
+    card.setConfig(config);
+    this._full = document.createElement("div");
+    this._full.className = "full";
+    this._full.append(card);
+    this._rowEnd(index).after(this._full);
+    if (this._hass) card.hass = this._hass;
+    this._tiles[index].scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }
+
+  // La tarjeta completa se abre debajo de la fila tocada, sin separar sus dos recuadros.
+  _rowEnd(index) {
+    let column = 0;
+    for (let i = 0; i < this._tiles.length; i += 1) {
+      const wide = this._cards[i].tag === "camaras-card";
+      if (wide) column = 0;
+      const ends = wide || column === 1 || i === this._tiles.length - 1 || this._cards[i + 1].tag === "camaras-card";
+      if (i >= index && ends) return this._tiles[i];
+      column = ends ? 0 : 1;
+    }
+    return this._tiles[index];
+  }
+
+  _shoot() {
+    if (!this._hass || !this._cards || !this.isConnected || document.hidden) return;
+    this._cards.forEach(({ tag, config }, i) => {
+      if (tag !== "camaras-card") return;
+      const { entity } = mobileItems(config.cameras)[0];
+      const works = () => !["unavailable", undefined].includes(this._hass.states[entity]?.state);
+      const picture = this._hass.states[entity]?.attributes?.entity_picture;
+      if (!picture || !works()) return;
+      this._shotAt = Date.now();
+      const url = `${picture}${picture.includes("?") ? "&" : "?"}width=640&height=360&_=${this._shotAt}`;
+      const image = new Image();
+      image.onload = () => {
+        const img = this._tiles[i]?.querySelector("img");
+        if (img && works()) { img.src = image.src; img.hidden = false; }
+      };
+      image.src = this._hass.hassUrl?.(url) ?? url;
+    });
+  }
+
+  _render() {
+    if (!this._hass || !this._cards) return;
+    this._cards.forEach(({ tag, config }, i) => {
+      const tile = this._tiles[i];
+      let info;
+      if (tag === "camaras-card") {
+        const [camera] = mobileItems(config.cameras);
+        const works = !["unavailable", undefined].includes(this._hass.states[camera.entity]?.state);
+        info = { title: "", value: camera.name || this._hass.states[camera.entity]?.attributes?.friendly_name || "Cámara", note: works ? "" : "Sin conexión" };
+        if (!works) tile.querySelector("img").hidden = true;
+      } else {
+        info = MOBILE_SUMMARY[tag](this._hass, config);
+        tile.className = `tile ${info.tone}${info.loud ? " loud" : ""}`;
+        const mark = tile.querySelector(".mark");
+        if (mark.dataset.icon !== info.icon) { mark.innerHTML = info.icon; mark.dataset.icon = info.icon; }
+      }
+      tile.querySelector("small").textContent = info.title;
+      tile.querySelector("b").textContent = info.value;
+      const note = tile.querySelector(".words span");
+      note.textContent = info.note;
+      note.hidden = !info.note;
+    });
+  }
+}
+
+if (!customElements.get("movil-card")) {
+  customElements.define("movil-card", MovilCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "movil-card",
+    name: "Panel móvil",
+    description: "La casa en una pantalla: un recuadro por tarjeta que la abre al tocarlo.",
+    documentationURL: "https://github.com/dcolet5/home-assistant-cards",
+  });
+  console.info(`movil-card ${VERSION}`);
 }

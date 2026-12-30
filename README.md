@@ -12,6 +12,7 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 - [Alarma](#alarma): si está puesta, activarla y desactivarla, puertas y sensores, y las últimas 24 horas.
 - [Salud de la casa](#salud-de-la-casa): aparatos sin conexión, sensores parados, pilas bajas y actualizaciones.
 - [Internet y wifi](#internet-y-wifi): si hay Internet, qué zonas de wifi responden y un QR para las visitas.
+- [Panel móvil](#panel-móvil): la casa en una pantalla, con un recuadro por tarjeta que la abre al tocarlo.
 
 ## Instalación
 
@@ -467,6 +468,35 @@ qr: image.wifi
 
 Sirven los sensores de conexión de integraciones como Uptime Kuma o Ping.
 
+## Panel móvil
+
+| De un vistazo | Con una tarjeta abierta |
+|---|---|
+| ![Panel móvil con un recuadro por tarjeta](docs/movil-cerrada.png) | ![Panel móvil con la calefacción abierta](docs/movil-abierta.png) |
+
+Las capturas usan datos de ejemplo.
+
+Cada recuadro resume una tarjeta. Un toque la abre completa debajo, con sus mandos; otro toque la cierra. Solo hay una abierta a la vez.
+
+### Configuración
+
+`cards` lleva las mismas tarjetas de esta colección, con su configuración de siempre:
+
+```yaml
+type: custom:movil-card
+cards:
+  - type: custom:camaras-card
+    cameras:
+      - entity: camera.entrada
+        name: Entrada
+  - type: custom:alarma-card
+    entity: alarm_control_panel.casa
+  - type: custom:clima-card
+    entity: climate.salon
+```
+
+La cámara ocupa todo el ancho y renueva su imagen cada 15 segundos. Se configura en YAML.
+
 ## Pruebas
 
 Con [Playwright](https://playwright.dev) instalado:
@@ -482,6 +512,7 @@ node test/dia-card.test.cjs
 node test/alarma-card.test.cjs
 node test/salud-card.test.cjs
 node test/wifi-card.test.cjs
+node test/movil-card.test.cjs
 ```
 
 ## Licencia
