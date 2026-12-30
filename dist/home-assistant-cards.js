@@ -1,7 +1,7 @@
 /* home-assistant-cards · piscina-card
  * Tarjeta de piscina para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "4.0.0";
+const VERSION = "4.0.1";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -120,10 +120,10 @@ const STYLE = `
   .sunny svg { flex: none; width: 22px; height: 22px; }
 
   .actions { display: flex; gap: 8px; }
-  .actions button { flex: 1 1 0; min-width: 0; padding: 12px 4px 10px; display: grid; justify-items: center; gap: 1px; border-radius: 16px; background: var(--panel); transition: box-shadow .4s; }
-  .actions svg { width: 26px; height: 26px; margin-bottom: 4px; color: #cbd5e1; }
-  .actions .title { font-weight: 700; }
-  .actions .state { font-size: 12px; color: var(--muted); text-align: center; }
+  .actions button { flex: 1 1 0; min-width: 0; padding: 8px 4px 7px; display: grid; justify-items: center; gap: 0; border-radius: 14px; background: var(--panel); transition: box-shadow .4s; }
+  .actions svg { width: 20px; height: 20px; margin-bottom: 2px; color: #cbd5e1; }
+  .actions .title { font-size: 13px; font-weight: 700; }
+  .actions .state { font-size: 11.500px; color: var(--muted); text-align: center; }
   .actions .on svg, .actions .on .state, .actions .ask svg, .actions .ask .state { color: inherit; }
   .actions .pump.on { background: linear-gradient(135deg, #0369a1, #4f46e5); box-shadow: 0 4px 18px #0ea5e973; }
   .actions .light.on { background: linear-gradient(135deg, #fde047, #f59e0b); color: #3a2300; box-shadow: 0 4px 18px #fbbf2466; }
