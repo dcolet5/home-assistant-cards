@@ -35,7 +35,7 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 Las capturas usan datos de ejemplo.
 
 - El arco muestra las horas depuradas hoy frente al objetivo, con la temperatura del agua en el centro.
-- Solo hay movimiento con el motor en marcha: un destello recorre el arco y el fondo cambia despacio.
+- Solo hay movimiento con el motor en marcha: un destello recorre el arco y el icono del motor gira.
 - Consumo actual, gasto del día y nivel de pH-minus, cada uno con su color.
 - El pH se compara con el rango ideal: correcto, bajo o alto. Una lectura fuera de 6,4–8,4 sale como dudosa.
 - Con `schedule` pinta el horario del motor sobre las 24 horas del día y avisa si está parado cuando debería funcionar. Es solo informativo: no lo enciende ni lo apaga.
