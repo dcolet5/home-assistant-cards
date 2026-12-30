@@ -21,7 +21,7 @@ const shots = process.argv[2];
       "sensor.fuera": { state: "6.9", attributes: { unit_of_measurement: "°C" } },
     };
     window.setClimate = (id, state, attributes) => {
-      all[id] = { state: state ?? all[id].state, attributes: { ...(state === "unavailable" ? {} : all[id].attributes), ...attributes } };
+      all[id] = { state: state ?? all[id].state, attributes: { ...(state === "unavailable" ? {} : all[id]?.attributes), ...attributes } };
       window.card.hass = { ...window.hass, states: { ...all } };
     };
     // Un día de invierno: la calefacción arranca por la mañana y por la tarde.
@@ -139,6 +139,21 @@ const shots = process.argv[2];
   await show({ "climate.casa": ["unavailable", {}] }, {}, { noHistory: true });
   assert.equal(await text(".face"), "Sin conexión\n—");
   assert.ok(await hidden(".modes"));
+
+  // Cuatro zonas en dos filas; un radiador conectado que no envía nada no es «sin conexión».
+  const four = { zones: ["climate.casa", "climate.aire", { entity: "climate.r1", name: "Menjador" }, { entity: "climate.r2", name: "Sala estar" }] };
+  const mute = ["unknown", { hvac_modes: [], min_temp: 7, max_temp: 35, current_temperature: null }];
+  await show({ "climate.r1": mute, "climate.r2": mute }, four, { noHistory: true });
+  assert.equal(await text(".zone:nth-child(3)"), "Menjador\n—\nSin datos");
+  const tops = await page.evaluate(() => [...document.querySelector("clima-card").shadowRoot.querySelectorAll(".zone")].map((z) => z.offsetTop));
+  assert.ok(tops[0] === tops[1] && tops[2] === tops[3] && tops[2] > tops[0]);
+  assert.deepEqual(await cut(), []);
+  await shot("cuatro.png");
+  await click(".zone:nth-child(3)");
+  assert.equal(await text(".face"), "Sin datos\n—");
+  assert.ok(await hidden(".modes"));
+  assert.ok(await off(".step[data-act=up]"));
+  await shot("sin-datos.png");
 
   // Un solo termostato y nombre con HTML.
   await show({}, { zones: undefined, entity: "climate.casa", outdoor: undefined });

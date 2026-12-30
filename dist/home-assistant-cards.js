@@ -1,7 +1,7 @@
 /* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card y salud-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "12.3.0";
+const VERSION = "12.4.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -2157,6 +2157,7 @@ const CLIMATE_STYLE = `
   .outdoor b { color: #f1f5f9; }
 
   .zones { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+  .zones:where(:has(> :nth-child(4):last-child)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .zone { min-width: 0; padding: 9px 12px; border-radius: 14px; background: var(--panel); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: center; --tone: #64748b; }
   .zone.hot { --tone: var(--hot); } .zone.cold { --tone: var(--cold); } .zone.air { --tone: var(--air); }
   .zone.on { box-shadow: inset 0 0 0 2px #e2e8f0; }
@@ -2365,7 +2366,7 @@ class ClimaCard extends HTMLElement {
       target: works ? this._pending.get(zone.entity)?.value ?? target : null,
       low: this._number(attr.target_temp_low), high: this._number(attr.target_temp_high),
       tone: works ? this._tone(mode, action) : "",
-      status: !works ? "Sin conexión" : mode === "off" ? "Apagado" : CLIMATE_ACTIONS[action]?.[0] ?? CLIMATE_MODES[mode]?.[0] ?? mode,
+      status: stateObj?.state === "unknown" ? "Sin datos" : !works ? "Sin conexión" : mode === "off" ? "Apagado" : CLIMATE_ACTIONS[action]?.[0] ?? CLIMATE_MODES[mode]?.[0] ?? mode,
     };
   }
 
