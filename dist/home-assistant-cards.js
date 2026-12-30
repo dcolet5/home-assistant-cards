@@ -1,7 +1,7 @@
-/* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card y luces-card
+/* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card y dia-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "9.0.0";
+const VERSION = "10.0.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -2877,4 +2877,464 @@ if (!customElements.get("luces-card")) {
     documentationURL: "https://github.com/dcolet5/home-assistant-cards",
   });
   console.info(`luces-card ${VERSION}`);
+}
+
+/* ------------------------------------------------------------------- dia-card */
+
+const BIN_REFRESH_MS = 15 * 60000;
+// Cada cubo con el color de su contenedor.
+const BINS = [
+  [/envas|pl[aá]stic|packag/i, "#facc15"],
+  [/org[aàá]n|compost/i, "#c08a5a"],
+  [/pap[eé]|cart[oór]|cardboard/i, "#60a5fa"],
+  [/vidr|glass/i, "#4ade80"],
+];
+const BIN_OTHER = "#a3b1c6";
+const DAY_ICONS = {
+  bin: '<path d="M5 7.500h14M9.500 7V4.500h5V7M6.700 7.500l1 12.500h8.600l1-12.500M10.300 11v5.500M13.700 11v5.500"/>',
+  check: '<path d="m6 12.500 4 4 8-9"/>',
+  plus: '<path d="M12 5.500v13M5.500 12h13"/>',
+};
+
+const DAY_STYLE = `
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+    --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --ok: #34d399; --warn: #fb923c; --blue: #38bdf8; }
+  ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  button:disabled { cursor: not-allowed; opacity: .4; }
+  svg { display: block; }
+  .root { height: 100%; box-sizing: border-box; align-content: start; padding: 16px; border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14;
+    background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+  .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .name { font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .date { flex: none; font-size: 13px; color: var(--muted); }
+  .date::first-letter { text-transform: uppercase; }
+  .notice { padding: 9px 13px; border-radius: 12px; font-weight: 600; color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+  .panel { padding: 13px; border-radius: 15px; background: var(--panel); }
+  .quiet { color: var(--muted); }
+
+  .bins { display: grid; gap: 13px; }
+  .next { display: flex; align-items: center; gap: 13px; }
+  .cans { flex: none; display: flex; gap: 6px; }
+  .can { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: var(--c); color: #17222f; }
+  .can:not(:only-child) { width: 38px; height: 46px; }
+  .can svg { width: 26px; height: 26px; }
+  .today .can { animation: nudge 5s ease-in-out infinite; }
+  .today .can + .can { animation-delay: .15s; }
+  .now .can { animation-duration: 2.200s; }
+  @keyframes nudge { 0%, 16%, 100% { transform: none; } 4% { transform: translateY(-3px) rotate(-5deg); } 8% { transform: translateY(-3px) rotate(5deg); } 12% { transform: translateY(-1px) rotate(-2deg); } }
+  .what { min-width: 0; }
+  .what small, .what b, .what span { display: block; }
+  .what small { font-size: 13px; color: var(--muted); }
+  .what b { font-size: 18px; line-height: 1.250; overflow-wrap: anywhere; }
+  .what span { font-size: 13px; color: var(--muted); }
+  .now .what small { color: var(--ok); font-weight: 600; }
+  .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .day { display: grid; justify-items: center; align-content: start; gap: 2px; padding: 6px 0 7px; border-radius: 10px; font-size: 12px; color: var(--muted); }
+  .day b { font-size: 14px; font-weight: 600; color: #e2e8f0; }
+  .day.current { background: #ffffff1a; }
+  .marks { display: flex; gap: 3px; height: 8px; margin-top: 3px; }
+  .marks i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+
+  .people { display: flex; flex-wrap: wrap; gap: 8px; }
+  .person { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: 100%; padding: 6px 14px 6px 6px; border-radius: 99px; background: var(--panel); }
+  .face { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #ffffff1f center / cover; font-weight: 700; box-shadow: 0 0 0 2px #64748b; }
+  .person.home .face { box-shadow: 0 0 0 2px var(--ok); }
+  .person div { min-width: 0; }
+  .person b, .person small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .person b { font-weight: 600; }
+  .person small { font-size: 12px; color: var(--muted); }
+  .person.home small { color: var(--ok); }
+
+  .list { display: grid; gap: 8px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .bar b { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar span { flex: none; font-size: 13px; color: var(--muted); }
+  .items { display: grid; }
+  .item { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 11px; width: 100%; padding: 8px 0; }
+  .item + .item { border-top: 1px solid #ffffff12; }
+  .tick { display: grid; place-items: center; box-sizing: border-box; width: 24px; height: 24px; border: 2px solid #7d8ea6; border-radius: 50%; color: transparent; transition: background .25s, border-color .25s; }
+  .tick svg { width: 17px; height: 17px; stroke-width: 2.800; }
+  .item span:last-child { overflow-wrap: anywhere; transition: color .25s; }
+  .done .tick { background: var(--ok); border-color: var(--ok); color: #10261f; }
+  .done span:last-child { color: #8496ad; text-decoration: line-through; }
+  .links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; }
+  .links button { padding: 5px 0; font-size: 13px; font-weight: 600; color: var(--blue); }
+  form { display: grid; grid-template-columns: minmax(0, 1fr) 40px; gap: 8px; margin: 0; }
+  input { font: inherit; font-size: 16px; color: inherit; box-sizing: border-box; width: 100%; height: 40px; padding: 0 13px; border: 0; border-radius: 12px; background: #ffffff14; }
+  input::placeholder { color: var(--muted); opacity: 1; }
+  .add { display: grid; place-items: center; height: 40px; border-radius: 12px; background: #ffffff1f; }
+  .add svg { width: 21px; height: 21px; }
+  [hidden] { display: none !important; }
+  @container (max-width: 335px) { .root { padding: 14px; } .can, .can:not(:only-child) { width: 34px; height: 42px; } .what b { font-size: 16px; } }
+  @media (prefers-reduced-motion: reduce) { .today .can { animation: none; } }
+`;
+
+const DAY_TEMPLATE = `
+  <style>${DAY_STYLE}</style>
+  <ha-card>
+    <div class="root">
+      <div class="head"><div class="name"></div><div class="date"></div></div>
+      <div class="notice" role="alert" hidden></div>
+      <section class="panel bins" hidden>
+        <div class="next"><div class="cans"></div><div class="what"><small></small><b></b><span></span></div></div>
+        <div class="week"></div>
+      </section>
+      <section class="people" hidden></section>
+      <section class="panel list" hidden>
+        <div class="bar"><b></b><span></span></div>
+        <div class="items"></div>
+        <div class="links"><button class="more"></button><button class="clean">Borrar lo tachado</button></div>
+        <form><input maxlength="200" placeholder="Añadir a la lista" aria-label="Añadir a la lista" enterkeyhint="done" autocomplete="off"><button class="add" aria-label="Añadir">${plainIcon(DAY_ICONS.plus)}</button></form>
+      </section>
+    </div>
+  </ha-card>
+`;
+
+class DiaCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = DAY_TEMPLATE;
+    this._events = null;
+    this._items = null;
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    $(".items").addEventListener("click", (ev) => {
+      const item = this._items?.find((i) => i.uid === ev.target.closest(".item")?.dataset.uid);
+      if (item) this._tick(item);
+    });
+    $(".more").addEventListener("click", () => { this._all = !this._all; this._renderList(); });
+    $(".clean").addEventListener("click", () => this._todo("remove_completed_items", {}));
+    $("form").addEventListener("submit", (ev) => { ev.preventDefault(); this._add(); });
+    $("input").addEventListener("keydown", (ev) => ev.stopPropagation());
+  }
+
+  setConfig(config) {
+    const people = (config?.people ?? []).map((p) => (typeof p === "string" ? { entity: p } : p));
+    if (!config?.bins && !config?.list && !people.length) throw new Error("Indica al menos bins, list o people");
+    if (config.bins && !String(config.bins).startsWith("calendar.")) throw new Error("bins tiene que ser un calendario (calendar.)");
+    if (config.list && !String(config.list).startsWith("todo.")) throw new Error("list tiene que ser una lista (todo.)");
+    if (people.some((p) => !/^(person|device_tracker)\./.test(p?.entity ?? ""))) throw new Error("Cada elemento de people necesita una entidad person o device_tracker");
+    const max = Number(config.max_items ?? 6);
+    if (!(max >= 1)) throw new Error("max_items tiene que ser un número mayor que cero");
+    const before = this._config;
+    this._config = { name: "Día a día", ...config, people, max_items: max };
+    if (before?.bins !== config.bins) this._events = null;
+    if (before?.list !== config.list) { this._items = null; this._unsubscribe(); }
+    this._binsAt = 0;
+    this._update();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._update();
+  }
+
+  connectedCallback() {
+    this._timer = setInterval(() => this._update(), 30000);
+    this._update();
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    clearTimeout(this._noticeTimer);
+    this._unsubscribe();
+  }
+
+  getCardSize() { return (this._config?.bins ? 3 : 0) + (this._config?.people.length ? 1 : 0) + (this._config?.list ? 4 : 0) + 1; }
+  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+
+  static getStubConfig(hass) {
+    const ids = Object.keys(hass?.states ?? {});
+    const list = ids.find((id) => id.startsWith("todo."));
+    const bins = ids.find((id) => /^calendar\..*(basura|residu|recic|waste|garbage)/.test(id));
+    const people = ids.filter((id) => id.startsWith("person."));
+    return { ...(bins && { bins }), ...(list && { list }), people: (people.length || bins || list ? people : ["person.ejemplo"]).map((entity) => ({ entity })) };
+  }
+
+  static getConfigForm() {
+    const labels = { name: "Nombre", bins: "Calendario de basuras", list: "Lista", list_name: "Título de la lista", max_items: "Cosas a la vista", people: "Personas" };
+    return {
+      schema: [
+        { name: "name", selector: { text: {} } },
+        { name: "bins", selector: { entity: { filter: { domain: "calendar" } } } },
+        { name: "list", selector: { entity: { filter: { domain: "todo" } } } },
+        { name: "list_name", selector: { text: {} } },
+        { name: "max_items", selector: { number: { min: 1, max: 30, step: 1, mode: "box" } } },
+        { name: "people", selector: { object: { multiple: true, label_field: "name", description_field: "entity", fields: {
+          entity: { label: "Persona", required: true, selector: { entity: { filter: { domain: ["person", "device_tracker"] } } } }, name: { label: "Nombre", selector: { text: {} } },
+        } } } },
+      ],
+      computeLabel: (field) => labels[field.name] ?? field.name,
+    };
+  }
+
+  /* ---- datos ---- */
+
+  _update() {
+    if (!this._config || !this._hass) return;
+    if (this.isConnected) {
+      this._loadBins();
+      this._subscribe();
+    }
+    this._render();
+  }
+
+  _dayKey(date) {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: this._hass.config?.time_zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  }
+
+  async _loadBins() {
+    const id = this._config.bins;
+    if (!id) return;
+    const stamp = `${this._hass.states[id]?.state}|${this._hass.states[id]?.attributes?.start_time}|${this._dayKey(new Date())}`;
+    if (Date.now() - (this._binsAt || 0) < BIN_REFRESH_MS && stamp === this._binsStamp) return;
+    this._binsAt = Date.now();
+    this._binsStamp = stamp;
+    // Desde ayer, para no perder lo que cruza la medianoche.
+    const range = [-DAY_MS, 9 * DAY_MS].map((ms) => encodeURIComponent(new Date(Date.now() + ms).toISOString()));
+    try {
+      const events = await this._hass.callApi("GET", `calendars/${id}?start=${range[0]}&end=${range[1]}`);
+      if (id !== this._config.bins) return;
+      this._events = events.map((e) => {
+        const allDay = !e.start?.dateTime;
+        return {
+          allDay, start: allDay ? NaN : Date.parse(e.start.dateTime), end: allDay ? NaN : Date.parse(e.end?.dateTime ?? e.start.dateTime),
+          day: allDay ? e.start?.date : this._dayKey(new Date(e.start.dateTime)),
+          kinds: String(e.summary ?? "").split(/\s*[\/,+]\s*|\s+[yi]\s+/).filter(Boolean).map((s) => s[0].toUpperCase() + s.slice(1)),
+        };
+      }).filter((e) => e.day && e.kinds.length).sort((a, b) => (a.day === b.day ? (a.start || 0) - (b.start || 0) : a.day < b.day ? -1 : 1));
+      this._binsFailed = false;
+    } catch {
+      this._binsFailed = true;
+      this._binsAt = Date.now() - BIN_REFRESH_MS + 60000;
+    }
+    this._render();
+  }
+
+  async _subscribe() {
+    const id = this._config.list;
+    if (!id || this._sub || Date.now() < (this._retryAt || 0)) return;
+    const token = this._sub = {};
+    try {
+      const stop = await this._hass.connection.subscribeMessage((msg) => {
+        if (this._sub !== token) return;
+        this._items = msg.items ?? [];
+        this._renderList();
+      }, { type: "todo/item/subscribe", entity_id: id });
+      if (this._sub === token) token.stop = stop;
+      else stop();
+    } catch {
+      if (this._sub !== token) return;
+      this._sub = null;
+      this._retryAt = Date.now() + 60000;
+    }
+  }
+
+  _unsubscribe() {
+    const stop = this._sub?.stop;
+    this._sub = null;
+    this._retryAt = 0;
+    if (stop) Promise.resolve(stop()).catch(() => {});
+  }
+
+  /* ---- acciones ---- */
+
+  async _todo(service, data) {
+    try {
+      await this._hass.callService("todo", service, { entity_id: this._config.list, ...data });
+      return true;
+    } catch {
+      const notice = this.shadowRoot.querySelector(".notice");
+      notice.textContent = "No se ha podido cambiar la lista";
+      notice.hidden = false;
+      clearTimeout(this._noticeTimer);
+      this._noticeTimer = setTimeout(() => { notice.hidden = true; }, 6000);
+      return false;
+    }
+  }
+
+  async _tick(item) {
+    const before = item.status;
+    const status = before === "completed" ? "needs_action" : "completed";
+    const put = (value) => {
+      this._items = this._items.map((i) => (i.uid === item.uid ? { ...i, status: value } : i));
+      this._renderList();
+    };
+    put(status);
+    if (!(await this._todo("update_item", { item: item.uid, status }))) put(before);
+  }
+
+  async _add() {
+    const input = this.shadowRoot.querySelector("input");
+    const text = input.value.trim();
+    if (!text || this._adding) return;
+    this._adding = true;
+    input.value = "";
+    // Si falla, lo escrito vuelve a su sitio.
+    if (!(await this._todo("add_item", { item: text })) && !input.value) input.value = text;
+    this._adding = false;
+  }
+
+  /* ---- pintado ---- */
+
+  _make(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
+  _format(date, options) {
+    return new Intl.DateTimeFormat(this._hass.locale?.language || "es", { timeZone: this._hass.config?.time_zone, ...options }).format(date);
+  }
+
+  _color(kind) { return BINS.find(([re]) => re.test(kind))?.[1] ?? BIN_OTHER; }
+
+  _render() {
+    if (!this._config || !this._hass) return;
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    $(".name").textContent = this._config.name;
+    $(".date").textContent = this._format(new Date(), { weekday: "long", day: "numeric", month: "long" });
+    this._renderBins();
+    this._renderPeople();
+    this._renderList();
+  }
+
+  _renderBins() {
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    $(".bins").hidden = !this._config.bins;
+    if (!this._config.bins) return;
+    const now = Date.now();
+    // Mediodía de cada día: así los cambios de hora no saltan ninguno.
+    const [y, m, d] = this._dayKey(new Date()).split("-").map(Number);
+    const days = Array.from({ length: 9 }, (_, i) => new Date(Date.UTC(y, m - 1, d + i, 12)));
+    const keys = days.map((day) => day.toISOString().slice(0, 10));
+    const pending = (this._events ?? []).filter((e) => (e.allDay ? e.day >= keys[0] : e.end > now));
+    const first = pending[0];
+    const group = first ? pending.filter((e) => e.day === first.day) : [];
+    const kinds = [...new Set(group.flatMap((e) => e.kinds))];
+    const active = Boolean(first && !first.allDay && first.start <= now);
+    const hour = (ms) => this._format(ms, { hour: "2-digit", minute: "2-digit" });
+
+    const signature = JSON.stringify([first, kinds, active, keys[0], this._events?.length, this._binsFailed, Math.floor(now / 60000)]);
+    if (signature === this._binsDrawn) return;
+    this._binsDrawn = signature;
+
+    $(".next").classList.toggle("today", Boolean(first && (first.day <= keys[0])));
+    $(".next").classList.toggle("now", active);
+    $(".cans").replaceChildren(...(kinds.length ? kinds.slice(0, 3) : [""]).map((kind) => {
+      const can = this._make("div", "can");
+      can.style.setProperty("--c", kind ? this._color(kind) : "#ffffff24");
+      can.innerHTML = plainIcon(DAY_ICONS.bin);
+      return can;
+    }));
+    const text = (small, main, under) => {
+      $(".what small").textContent = small;
+      $(".what b").textContent = main;
+      $(".what span").textContent = under;
+    };
+    if (!first) text("Basura", this._events ? "Nada estos días" : this._binsFailed ? "Sin datos" : "Cargando…", "");
+    else {
+      const index = keys.indexOf(first.day);
+      const late = !first.allDay && Number(this._format(first.start, { hour: "2-digit", hourCycle: "h23" }).replace(/\D/g, "")) >= 20;
+      const when = active ? "Toca sacar ahora" : index === 0 ? (late ? "Esta noche" : "Hoy") : index === 1 ? "Mañana" : this._format(days[index], { weekday: "long", timeZone: "UTC" });
+      const minutes = Math.ceil((first.start - now) / 60000);
+      const wait = index === 0 && minutes > 0 ? ` · faltan ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`}` : "";
+      text(when[0].toUpperCase() + when.slice(1), kinds.map((k, i) => (i ? k.toLowerCase() : k)).join(" y "), first.allDay ? "" : active ? `Hasta las ${hour(first.end)}` : `De ${hour(first.start)} a ${hour(first.end)}${wait}`);
+    }
+
+    $(".week").hidden = !this._events?.length;
+    $(".week").replaceChildren(...days.slice(0, 7).map((day, i) => {
+      const cell = this._make("div", i ? "day" : "day current");
+      const marks = this._make("div", "marks");
+      const today = [...new Set((this._events ?? []).filter((e) => e.day === keys[i]).flatMap((e) => e.kinds))];
+      marks.append(...today.slice(0, 3).map((kind) => {
+        const dot = this._make("i");
+        dot.style.setProperty("--c", this._color(kind));
+        return dot;
+      }));
+      cell.append(this._make("span", "", this._format(day, { weekday: "short", timeZone: "UTC" }).replace(".", "")), this._make("b", "", String(day.getUTCDate())), marks);
+      cell.setAttribute("aria-label", `${this._format(day, { weekday: "long", day: "numeric", timeZone: "UTC" })}: ${today.join(" y ") || "nada"}`);
+      cell.setAttribute("role", "img");
+      return cell;
+    }));
+  }
+
+  _renderPeople() {
+    const box = this.shadowRoot.querySelector(".people");
+    const people = this._config.people.map((p) => {
+      const stateObj = this._hass.states[p.entity];
+      const state = stateObj?.state;
+      const picture = stateObj?.attributes?.entity_picture;
+      return {
+        id: p.entity, name: (p.name || stateObj?.attributes?.friendly_name || p.entity).trim(), home: state === "home",
+        place: !stateObj || ["unavailable", "unknown"].includes(state) ? "Sin datos" : state === "home" ? "En casa" : state === "not_home" ? "Fuera" : state,
+        picture: picture ? this._hass.hassUrl?.(picture) ?? picture : "",
+      };
+    });
+    box.hidden = !people.length;
+    const signature = JSON.stringify(people);
+    if (signature === this._peopleDrawn) return;
+    this._peopleDrawn = signature;
+    box.replaceChildren(...people.map((p) => {
+      const el = this._make("button", p.home ? "person home" : "person");
+      const face = this._make("span", "face", p.picture ? "" : [...p.name][0]?.toUpperCase());
+      if (p.picture) face.style.backgroundImage = `url(${JSON.stringify(p.picture)})`;
+      const text = this._make("div");
+      text.append(this._make("b", "", p.name), this._make("small", "", p.place));
+      el.append(face, text);
+      el.addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: p.id } })));
+      return el;
+    }));
+  }
+
+  _renderList() {
+    if (!this._config || !this._hass) return;
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    const id = this._config.list;
+    $(".list").hidden = !id;
+    if (!id) return;
+    const stateObj = this._hass.states[id];
+    const works = Boolean(stateObj) && stateObj.state !== "unavailable";
+    const items = works ? this._items ?? [] : [];
+    const open = items.filter((i) => i.status !== "completed");
+    const done = items.filter((i) => i.status === "completed");
+    $(".bar b").textContent = this._config.list_name || stateObj?.attributes?.friendly_name || "Lista";
+    $(".bar span").textContent = !works ? "Sin conexión" : !this._items ? "Cargando…" : open.length === 1 ? "1 pendiente" : open.length ? `${open.length} pendientes` : "Todo hecho";
+    $("form").hidden = !works;
+
+    const sorted = [...open, ...done];
+    const max = this._config.max_items;
+    const shown = this._all ? sorted : sorted.slice(0, max);
+    $(".more").hidden = sorted.length <= max;
+    $(".more").textContent = this._all ? "Ver menos" : `Ver ${sorted.length - max} más`;
+    $(".clean").hidden = !done.length;
+    $(".links").hidden = $(".more").hidden && $(".clean").hidden;
+    const signature = JSON.stringify(shown.map((i) => [i.uid, i.summary, i.status]));
+    if (signature === this._listDrawn) return;
+    this._listDrawn = signature;
+    $(".items").replaceChildren(...shown.map((i) => {
+      const el = this._make("button", i.status === "completed" ? "item done" : "item");
+      el.dataset.uid = i.uid;
+      el.setAttribute("aria-pressed", String(i.status === "completed"));
+      const tick = this._make("span", "tick");
+      tick.innerHTML = plainIcon(DAY_ICONS.check);
+      el.append(tick, this._make("span", "", i.summary));
+      return el;
+    }));
+  }
+}
+
+if (!customElements.get("dia-card")) {
+  customElements.define("dia-card", DiaCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "dia-card",
+    name: "Día a día",
+    description: "Qué basura toca, la lista de la compra y quién está en casa.",
+    documentationURL: "https://github.com/dcolet5/home-assistant-cards",
+  });
+  console.info(`dia-card ${VERSION}`);
 }

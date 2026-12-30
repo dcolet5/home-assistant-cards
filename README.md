@@ -8,6 +8,7 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 - [Cámaras](#cámaras): una en grande, las demás en pequeño y las detecciones del día.
 - [Climatización](#climatización): calefacción y aire acondicionado, con el objetivo, los modos y el día.
 - [Luces](#luces): todas por zonas, con intensidad y un botón para apagarlas.
+- [Día a día](#día-a-día): qué basura toca, la lista de la compra y quién está en casa.
 
 ## Instalación
 
@@ -306,6 +307,43 @@ lights:
 
 De cada luz solo hace falta `entity`. `name` cambia el nombre, `group` la pone en una zona e `icon` cambia el icono.
 
+## Día a día
+
+| Esta noche | Mañana, dos cubos |
+|---|---|
+| ![Tarjeta del día a día con el cubo de esta noche](docs/dia-esta-noche.png) | ![Tarjeta del día a día con dos cubos para mañana](docs/dia-dos-cubos.png) |
+
+Las capturas usan datos de ejemplo.
+
+- **Basura:** qué cubo toca y a qué hora, y los próximos siete días. Los cubos se mueven el día que toca.
+- **Personas:** quién está en casa y quién fuera.
+- **Lista:** un toque tacha o recupera una cosa. Se puede añadir y borrar lo tachado.
+
+### Configuración
+
+```yaml
+type: custom:dia-card
+name: Día a día
+bins: calendar.basuras
+list: todo.lista_de_la_compra
+people:
+  - entity: person.ana
+    name: Ana
+  - person.luis
+```
+
+Hace falta al menos una de estas tres: `bins`, `list` o `people`.
+
+| Opción | Por defecto | Qué es |
+|---|---|---|
+| `bins` | | Calendario con los días de recogida |
+| `list` | | Lista de tareas o de la compra (`todo`) |
+| `list_name` | el de la lista | Título de la lista |
+| `max_items` | `6` | Cosas a la vista antes de «Ver más» |
+| `people` | | Personas o dispositivos (`person` o `device_tracker`) |
+
+El título de cada evento del calendario dice qué cubo toca. Para dos a la vez, sepáralos con una barra: `Envases / orgánica`. Los colores salen solos: envases en amarillo, orgánica en marrón, papel en azul, vidrio en verde y lo demás en gris.
+
 ## Pruebas
 
 Con [Playwright](https://playwright.dev) instalado:
@@ -317,6 +355,7 @@ node test/tiempo-card.test.cjs
 node test/camaras-card.test.cjs
 node test/clima-card.test.cjs
 node test/luces-card.test.cjs
+node test/dia-card.test.cjs
 ```
 
 ## Licencia
