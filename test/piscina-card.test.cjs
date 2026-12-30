@@ -9,11 +9,11 @@ const CONFIG = {
   temperature: "sensor.t", ph: "input_number.ph", hours: "sensor.h", target_hours: 6,
 };
 
-const FULL = { energy: "sensor.kwh", surplus: "sensor.sol", schedule: "00:00-23:59" };
+const FULL = { dose: "sensor.dosis", energy: "sensor.kwh", surplus: "sensor.sol", schedule: "11:30-17:30" };
 
 (async () => {
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 420, height: 640 }, deviceScaleFactor: 2 });
+  const page = await browser.newPage({ viewport: { width: 420, height: 800 }, deviceScaleFactor: 2 });
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -28,9 +28,9 @@ const FULL = { energy: "sensor.kwh", surplus: "sensor.sol", schedule: "00:00-23:
 
   const show = (states = {}, config = {}, opts = {}) => page.evaluate(({ states, config, opts }) => {
     const now = new Date(Date.now() - (opts.tempAgeH || 0) * 3600000).toISOString();
-    const base = { "switch.motor": "off", "sensor.w": "667.6", "light.luz": "off", "switch.robot": "off", "sensor.t": "27.4", "input_number.ph": "7.4", "sensor.h": "3.5", "sun.sun": "above_horizon", "sensor.kwh": "2.31", "sensor.sol": "0", ...states };
+    const base = { "switch.motor": "off", "sensor.w": "667.6", "light.luz": "off", "switch.robot": "off", "sensor.t": "27.4", "input_number.ph": "7.4", "sensor.h": "3.5", "sun.sun": "above_horizon", "sensor.kwh": "2.31", "sensor.sol": "0", "sensor.dosis": "0.638", ...states };
     const all = {};
-    for (const [k, v] of Object.entries(base)) if (v !== null) all[k] = { state: v, last_updated: now, attributes: k === "sensor.t" ? { unit_of_measurement: "°C" } : {} };
+    for (const [k, v] of Object.entries(base)) if (v !== null) all[k] = { state: v, last_updated: now, attributes: k === "sensor.t" ? { unit_of_measurement: "°C" } : k === "sensor.dosis" ? { unit_of_measurement: "V" } : {} };
     window.calls = []; window.info = [];
     document.body.className = opts.dark ? "dark" : "";
     const card = document.createElement("piscina-card");
@@ -43,9 +43,13 @@ const FULL = { energy: "sensor.kwh", surplus: "sensor.sol", schedule: "00:00-23:
   const text = (sel) => page.locator(`piscina-card ${sel}`).innerText();
   const shot = async (name) => { if (shots) { await page.waitForTimeout(2600); await page.locator("piscina-card").screenshot({ path: path.join(shots, name) }); } };
 
+  await page.clock.setFixedTime(new Date("2026-12-29T12:00:00Z"));
   await show({ "switch.motor": "on" }, FULL);
-  assert.equal(await text(".status"), "En marcha hasta las 23:59");
-  assert.equal(await text(".use b"), "668 W");
+  assert.equal(await text(".status"), "En marcha");
+  assert.equal(await text(".when"), "Hasta las 17:30");
+  assert.equal(await text(".power b"), "668 W");
+  assert.equal(await text(".energy b"), "2,3 kWh");
+  assert.equal(await text(".dose b"), "0,64 V");
   assert.equal(await text(".temp .num"), "27,4");
   assert.equal(await text(".temp .unit"), "°C");
   assert.equal(await text(".ph .note"), "Correcto");
@@ -55,22 +59,23 @@ const FULL = { energy: "sensor.kwh", surplus: "sensor.sol", schedule: "00:00-23:
   await shot("oscura.png");
 
   // Motor parado: no enseña el último consumo guardado. Temperatura vieja: avisa.
-  await show({ "input_number.ph": "7.16", "sensor.h": "6" }, {}, { tempAgeH: 60 });
+  await show({ "input_number.ph": "7.16", "sensor.h": "6" }, { dose: "sensor.dosis", energy: "sensor.kwh" }, { tempAgeH: 60 });
   assert.equal(await text(".status"), "Parada");
-  assert.ok(await page.locator("piscina-card .use").isHidden());
-  assert.match(await text(".temp .sub"), /Sin cambios desde hace 2 días/);
+  assert.equal(await text(".power b"), "0 W");
+  assert.match(await text(".temp .sub"), /Sin cambios hace 2 días/);
   assert.match(await text(".ph .note"), /^Bajo/);
-  assert.equal(await text(".hours .note"), "Completado");
+  assert.equal(await text(".hours span"), "completado");
   await shot("avisos.png");
 
   await show({ "input_number.ph": "22", "sensor.t": "unavailable", "sensor.h": "unknown", "switch.motor": "unavailable", "switch.robot": null });
   await shot("sin-datos.png");
   assert.equal(await text(".robot .state"), "Sin conexión");
+  assert.equal(await text(".power b"), "—");
   assert.match(await text(".ph .note"), /dudosa/);
   assert.equal(await text(".temp .num"), "—");
-  assert.equal(await text(".hours b"), "Horas sin datos");
-  assert.equal(await text(".status"), "Motor sin conexión");
-  assert.ok(await page.locator("piscina-card .pump").isDisabled());
+  assert.equal(await text(".hours b"), "—");
+  assert.equal(await text(".status"), "Sin conexión");
+  assert.ok(await page.locator("piscina-card .actions .pump").isDisabled());
   assert.ok(await page.locator("piscina-card .actions .robot").isDisabled());
 
   // Solo hay movimiento con el motor en marcha.
@@ -78,14 +83,14 @@ const FULL = { energy: "sensor.kwh", surplus: "sensor.sol", schedule: "00:00-23:
   await show();
   assert.equal(await moving(), 0);
   await show({ "switch.motor": "on" });
-  assert.equal(await moving(), 1);
+  assert.equal(await moving(), 4);
 
   // El motor pide confirmación; la luz no.
   await show();
-  await page.locator("piscina-card .pump").click();
-  assert.equal(await text(".status"), "Toca otra vez para encender");
+  await page.locator("piscina-card .actions .pump").click();
+  assert.equal(await text(".pump .state"), "¿Encender?");
   assert.deepEqual(await page.evaluate(() => window.calls), []);
-  await page.locator("piscina-card .pump").click();
+  await page.locator("piscina-card .actions .pump").click();
   await page.locator("piscina-card .actions .light").click();
   assert.deepEqual(await page.evaluate(() => window.calls), [
     ["homeassistant", "turn_on", { entity_id: "switch.motor" }],
@@ -96,24 +101,25 @@ const FULL = { energy: "sensor.kwh", surplus: "sensor.sol", schedule: "00:00-23:
 
   // La confirmación caduca sola.
   await show();
-  await page.locator("piscina-card .pump").click();
+  await page.locator("piscina-card .actions .pump").click();
   await page.waitForTimeout(4300);
-  assert.equal(await text(".status"), "Parada");
+  assert.equal(await text(".pump .state"), "Apagado");
   assert.deepEqual(await page.evaluate(() => window.calls), []);
 
   // Horario, en la zona horaria de Home Assistant (11:00 UTC = 12:00 en Madrid en invierno).
   const at = async (iso, states, config) => {
     await page.clock.setFixedTime(new Date(iso));
     await show(states, { schedule: "11:30-13:30", energy: "sensor.kwh", surplus: "sensor.sol", ...config });
-    return text(".status");
+    return text(".when");
   };
-  assert.equal(await at("2026-12-29T11:00:00Z", { "switch.motor": "on" }), "En marcha hasta las 13:30");
-  assert.equal(await text(".use span"), "2,3 kWh hoy");
-  assert.match(await at("2026-12-29T11:00:00Z", {}), /^Parada en su horario/);
+  assert.equal(await at("2026-12-29T11:00:00Z", { "switch.motor": "on" }), "Hasta las 13:30");
+  assert.equal(await text(".energy b"), "2,3 kWh");
+  assert.match(await at("2026-12-29T11:00:00Z", {}), /^Debería estar en marcha/);
   assert.equal(await at("2026-12-29T09:00:00Z", {}), "Arranca a las 11:30");
   assert.equal(await at("2026-12-29T18:00:00Z", {}), "Arranca mañana a las 11:30");
-  assert.equal(await at("2026-12-29T18:00:00Z", { "switch.motor": "on" }), "En marcha fuera de horario");
-  assert.equal(await at("2026-12-29T00:30:00Z", { "switch.motor": "on" }, { schedule: "23:00-02:00" }), "En marcha hasta las 02:00");
+  assert.equal(await at("2026-12-29T18:00:00Z", { "switch.motor": "on" }), "Fuera de horario");
+  assert.equal(await at("2026-12-29T00:30:00Z", { "switch.motor": "on" }, { schedule: "23:00-02:00" }), "Hasta las 02:00");
+  assert.equal(await page.locator("piscina-card .slots i").count(), 2);
   assert.equal(await at("2026-12-29T14:00:00Z", {}, { schedule: "8:00-10:00, 16:00-18:00" }), "Arranca a las 16:00");
   await assert.rejects(show({}, { schedule: "25:00-26:00" }), /schedule/);
 

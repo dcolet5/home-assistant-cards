@@ -4,19 +4,21 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 
 ## Piscina
 
-| En marcha | Tema oscuro | Sobra sol | Con avisos |
+| En marcha | Todo encendido | Sobra sol | Con avisos |
 |---|---|---|---|
-| ![Tarjeta con el motor en marcha](docs/marcha.png) | ![Tarjeta en tema oscuro](docs/oscura.png) | ![Tarjeta con excedente solar](docs/excedente.png) | ![Tarjeta con avisos](docs/avisos.png) |
+| ![Tarjeta con el motor en marcha](docs/marcha.png) | ![Tarjeta con motor, luz y robot encendidos](docs/oscura.png) | ![Tarjeta con excedente solar](docs/excedente.png) | ![Tarjeta con avisos](docs/avisos.png) |
 
 Las capturas usan datos de ejemplo.
 
-- La parte de arriba se llena de color cuando el motor está en marcha y queda neutra cuando está parado. Usa los colores de tu tema, claro u oscuro.
-- La barra muestra las horas depuradas hoy frente al objetivo. Un brillo la recorre mientras el motor está en marcha; es el único movimiento continuo.
+- El arco muestra las horas depuradas hoy frente al objetivo, con la temperatura del agua en el centro.
+- Solo hay movimiento con el motor en marcha: un destello recorre el arco y el fondo cambia despacio.
+- Consumo actual, gasto del día y nivel de pH-minus, cada uno con su color.
 - El pH se compara con el rango ideal: correcto, bajo o alto. Una lectura fuera de 6,4–8,4 sale como dudosa.
-- Con `schedule` dice cuándo arranca o para el motor, y avisa si está parado en su horario. Es solo informativo: no lo enciende ni lo apaga.
+- Con `schedule` pinta el horario del motor sobre las 24 horas del día y avisa si está parado cuando debería funcionar. Es solo informativo: no lo enciende ni lo apaga.
+- Siempre usa fondo oscuro, sea cual sea el tema.
 - Avisa cuando sobra energía solar y el motor está parado.
 - Si la temperatura lleva horas sin cambiar, la tarjeta lo dice en vez de darla por buena.
-- El botón redondo es el motor. Pide un segundo toque para encenderse o apagarse.
+- El motor pide un segundo toque para encenderse o apagarse.
 - Al tocar la temperatura, el pH o las horas se abre su historial.
 
 ### Instalación con HACS / Marketplace
@@ -49,6 +51,7 @@ target_hours: 6
 schedule: "11:30-17:30"
 energy: sensor.piscina_motor_energia_hoy
 surplus: sensor.excedente_solar
+dose: sensor.piscina_ph_minus
 ```
 
 | Opción | Por defecto | Qué es |
@@ -63,6 +66,7 @@ surplus: sensor.excedente_solar
 | `hours` | | Horas de depuradora de hoy |
 | `energy` | | Consumo del motor hoy, en kWh |
 | `schedule` | | Horario del motor: `"11:30-13:30"`, o varios tramos separados por comas |
+| `dose` | | Nivel de pH-minus, con la unidad del sensor |
 | `surplus` | | Potencia solar sobrante, en W |
 | `surplus_min` | `1500` | Excedente a partir del cual avisa |
 | `ph_min` / `ph_max` | `7.2` / `7.6` | Rango ideal de pH |

@@ -1,7 +1,7 @@
 /* home-assistant-cards · piscina-card
  * Tarjeta de piscina para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "3.0.0";
+const VERSION = "4.0.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -17,140 +17,179 @@ const DEFAULTS = {
 const PH_LOW = 6.4;
 const PH_HIGH = 8.4;
 const CONFIRM_MS = 4000;
+// Indicador: arco de 270 grados y radio 84.
+const TURN = 2 * Math.PI * 84;
+const ARC = TURN * 0.75;
+
 const ICONS = {
-  pump: '<path d="M12 3.500v8M7 6.500a7.500 7.500 0 1 0 10 0"/>',
+  pump: '<circle cx="12" cy="12" r="9"/><path d="M12 12c0-4 1-6 3.500-6.500M12 12c3.500 2 4.700 3.900 3.900 6.300M12 12c-3.500 2-5.700 1.900-7.400.2"/><circle cx="12" cy="12" r="1.400"/>',
   light: '<path d="M9 17.500c0-2.500-3-4-3-7.500a6 6 0 0 1 12 0c0 3.500-3 5-3 7.500zM10 21h4"/>',
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400"/>',
   robot: '<rect x="4" y="9" width="16" height="8" rx="3"/><circle cx="7.500" cy="19" r="1.800"/><circle cx="16.500" cy="19" r="1.800"/><path d="M9 13h6M12 9V5M9.500 5h5"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400"/>',
+  power: '<path d="M13 3 5 13.500h6L10 21l8-10.500h-6z"/>',
+  energy: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
+  dose: '<path d="M9.500 3h5M10.500 3v6L5.500 18a2 2 0 0 0 1.800 3h9.400a2 2 0 0 0 1.800-3l-5-9V3M8 15h8"/>',
 };
 
 const icon = (name) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
 const STYLE = `
-  :host { display: block; container-type: inline-size; --accent: var(--primary-color, #0b84b5); --muted: var(--secondary-text-color);
-    --surface: var(--ha-card-background, var(--card-background-color, #fff)); --soft: var(--secondary-background-color, #eef2f4);
-    --good: #2a9d74; --warn: #c2570c; }
-  ha-card { overflow: hidden; height: 100%; box-sizing: border-box; }
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+    --cyan: #38bdf8; --violet: #a78bfa; --amber: #fbbf24; --green: #34d399; --red: #f87171; }
+  ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
-  button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 10px; }
+  button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; border-radius: 14px; }
   button:disabled { cursor: not-allowed; opacity: .5; }
-  svg { display: block; width: 22px; height: 22px; }
-  .root { color: var(--primary-text-color); font-size: 14px; line-height: 1.350; }
+  svg { display: block; }
+  .root { position: relative; isolation: isolate; overflow: hidden; height: 100%; box-sizing: border-box; align-content: start; padding: 16px;
+    border-radius: inherit; box-shadow: inset 0 0 0 1px #38bdf82e; background: linear-gradient(145deg, #1a2535 0%, #2b374e 55%, #1e3547 100%);
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
+    color: #f1f5f9; font-size: 14px; line-height: 1.300; }
 
-  /* El color de esta zona es el estado: lleno en marcha, neutro parada. */
-  .hero { --dim: var(--muted); --rail: var(--divider-color, #d8dee2); padding: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px;
-    background: var(--soft); transition: background-color .6s, color .6s; }
-  .pumping .hero { --dim: #ffffffd9; --rail: #ffffff3d; background: color-mix(in srgb, var(--accent) 58%, #04202f); color: #fff; }
+  /* Luz de ambiente: solo se mueve con el motor en marcha. */
+  .root::before { content: ""; position: absolute; z-index: -1; inset: -30%; opacity: .25; transition: opacity 1s;
+    background: radial-gradient(circle at 32% 34%, #0ea5e9a6, transparent 34%), radial-gradient(circle at 72% 62%, #7c3aed8c, transparent 36%); }
+  .pumping.root::before { opacity: 1; animation: drift 14s ease-in-out infinite alternate; }
+  .root::after { content: ""; position: absolute; z-index: -1; inset: 0; opacity: 0; transition: opacity .8s;
+    background: radial-gradient(circle at 50% 108%, #fbbf2480, transparent 52%); }
+  .lit.root::after { opacity: 1; }
+  @keyframes drift { from { transform: translate(-6%, -4%) rotate(0); } to { transform: translate(7%, 6%) rotate(24deg); } }
 
-  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-  .head > div { min-width: 0; }
-  .name { font-size: 18px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .status { margin-top: 2px; color: var(--dim); }
-  .status.alert { color: inherit; font-weight: 600; }
-  .pump { flex: none; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
-    background: var(--surface); transition: background-color .3s, color .3s; }
-  .pump:focus-visible { border-radius: 50%; }
-  .pump svg { width: 24px; height: 24px; }
-  .pump.on { background: #fff; color: color-mix(in srgb, var(--accent) 58%, #04202f); }
-  .pump.ask { background: var(--warn); color: #fff; }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .head > div:first-child { min-width: 0; }
+  .name { font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .when { color: var(--muted); }
+  .when.alert { color: var(--amber); font-weight: 600; }
+  .status { flex: none; display: flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 99px; font-size: 13px; font-weight: 700; background: #94a3b82b; color: #cbd5e1; }
+  .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .pumping .status { background: #34d3992b; color: #6ee7b7; }
+  .pumping .status::before { animation: pulse 1.800s ease-out infinite; }
+  @keyframes pulse { from { box-shadow: 0 0 0 0 #34d399b3; } to { box-shadow: 0 0 0 9px #34d39900; } }
 
-  .main { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
-  .temp b { display: flex; align-items: flex-start; font-weight: 500; line-height: 1; }
-  .temp .num { font-size: 60px; line-height: .9; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
-  .temp .unit { font-size: 20px; margin-left: 5px; }
-  .temp .sub { display: block; margin-top: 10px; color: var(--dim); }
-  .temp.stale .num, .temp.stale .unit { opacity: .55; }
-  .temp.stale .sub { color: inherit; }
-  .use { text-align: right; white-space: nowrap; margin-left: auto; }
-  .use b { display: block; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .use span { color: var(--dim); }
+  .main { display: flex; align-items: center; justify-content: center; gap: 14px; }
+  .dial { position: relative; flex: none; width: 188px; height: 188px; }
+  .dial > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .dial circle { fill: none; stroke-linecap: round; }
+  .groove { stroke: #ffffff1c; stroke-width: 13; stroke-dasharray: ${ARC} ${TURN}; }
+  .ticks { stroke: #ffffff40; stroke-width: 5; stroke-linecap: butt !important; }
+  .arc { stroke: url(#piscina-arc); stroke-width: 13; stroke-dasharray: 0 ${TURN}; filter: drop-shadow(0 0 7px #38bdf8b3); transition: stroke-dasharray .9s ease-out; }
+  .comet { display: none; stroke: #fff; stroke-width: 5; stroke-dasharray: 26 ${TURN}; filter: drop-shadow(0 0 5px #fff); }
+  .pumping .comet { display: block; animation: run 3.200s ease-in-out infinite; }
+  @keyframes run { from { stroke-dashoffset: 0; opacity: 0; } 15%, 80% { opacity: .9; } to { stroke-dashoffset: -${ARC - 26}; opacity: 0; } }
+  .temp { position: absolute; inset: 44px 26px auto; text-align: center; }
+  .temp b { display: block; font-size: 44px; line-height: 1; font-weight: 700; letter-spacing: -.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .temp .unit { font-size: 19px; font-weight: 600; vertical-align: 15px; margin-left: 2px; letter-spacing: 0; }
+  .temp .sub { display: block; text-wrap: balance; margin-top: 5px; font-size: 13px; color: var(--muted); }
+  .temp.stale b { opacity: .55; }
+  .temp.stale .sub { color: var(--amber); font-weight: 600; }
+  .hours { position: absolute; left: 30px; right: 30px; bottom: 5px; text-align: center; }
+  .hours b { display: block; font-size: 17px; font-weight: 700; color: #7dd3fc; font-variant-numeric: tabular-nums; }
+  .hours span { font-size: 12px; color: var(--muted); }
 
-  .hours { display: block; width: 100%; }
-  .line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-  .line b { font-weight: 600; font-variant-numeric: tabular-nums; }
-  .hours .note { color: var(--dim); white-space: nowrap; }
-  .rail { height: 10px; margin-top: 8px; border-radius: 5px; background: var(--rail); overflow: hidden; }
-  .fill { height: 100%; border-radius: 5px; background-color: var(--accent); transition: width .8s ease-out; }
-  .pumping .fill { background: linear-gradient(90deg, #fff 35%, color-mix(in srgb, var(--accent) 45%, #fff) 50%, #fff 65%) 100% 0 / 300% 100%; animation: flow 3s linear infinite; }
-  @keyframes flow { from { background-position: 100% 0; } to { background-position: 0 0; } }
+  .metrics { flex: 1 1 0; min-width: 0; display: grid; gap: 8px; }
+  .metric { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 8px; box-sizing: border-box; border-radius: 14px; background: var(--panel); }
+  .metric svg { box-sizing: border-box; flex: none; width: 34px; height: 34px; padding: 7px; border-radius: 11px; color: var(--tone); background: color-mix(in srgb, var(--tone) 20%, transparent); }
+  .metric > span { min-width: 0; }
+  .metric b { display: block; font-size: 16px; line-height: 1.200; font-weight: 700; color: var(--tone); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .metric small { display: block; font-size: 12px; color: var(--muted); }
+  .power { --tone: var(--amber); } .energy { --tone: var(--violet); } .dose { --tone: var(--green); }
 
-  .rest { padding: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .sunny { display: flex; align-items: center; gap: 8px; font-weight: 500; }
-  .sunny svg { flex: none; color: #d18a00; }
-
-  .ph { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 20px; width: 100%; }
-  .ph b { display: block; font-size: 22px; line-height: 1.200; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .ph .note { color: var(--muted); }
-  .ph.off .note { color: inherit; font-weight: 600; }
-  .scale { padding-top: 6px; }
-  .track { position: relative; height: 6px; margin: 0 8px; border-radius: 3px; background: var(--divider-color, #d8dee2); }
-  .zone { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--good); }
-  .pin { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; box-sizing: border-box;
-    background: var(--good); border: 3px solid var(--surface); box-shadow: 0 1px 4px #0005; transition: left .8s ease-out; }
-  .off .pin { background: var(--warn); }
-  .limits { position: relative; height: 16px; margin: 8px 8px 0; font-size: 12px; color: var(--muted); }
+  .panel { display: block; width: 100%; box-sizing: border-box; padding: 11px 13px; border-radius: 14px; background: var(--panel); }
+  .line { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .ph { --tone: var(--green); }
+  .ph.warn { --tone: var(--amber); }
+  .ph.bad { --tone: var(--red); }
+  .ph b { font-size: 18px; font-weight: 700; color: var(--tone); font-variant-numeric: tabular-nums; }
+  .ph .note { padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 700; color: var(--tone); background: color-mix(in srgb, var(--tone) 18%, transparent); }
+  .track { position: relative; height: 8px; margin-top: 10px; border-radius: 4px; }
+  .pin { position: absolute; top: -4px; width: 8px; height: 16px; margin-left: -4px; border-radius: 4px; background: #fff; box-shadow: 0 0 0 3px #1a2535, 0 0 10px #fff9; transition: left .8s ease-out; }
+  .limits { position: relative; height: 15px; margin-top: 7px; font-size: 12px; color: var(--muted); }
   .limits span { position: absolute; transform: translateX(-50%); }
 
-  .actions { display: flex; gap: 10px; }
-  .actions button > span { min-width: 0; }
-  .actions button { flex: 1 1 0; min-width: 0; padding: 10px; display: flex; align-items: center; gap: 10px; border-radius: 16px; background: var(--soft); }
-  .actions svg { box-sizing: border-box; flex: none; width: 40px; height: 40px; padding: 9px; border-radius: 50%; background: var(--surface); transition: background-color .3s, color .3s; }
-  .actions .title { display: block; font-weight: 600; }
-  .actions .state { display: block; font-size: 13px; line-height: 1.250; color: var(--muted); }
-  .actions .robot.on svg { background: color-mix(in srgb, var(--accent) 58%, #04202f); color: #fff; }
-  .actions .light.on svg { background: #ffc83d; color: #3a2a00; }
+  .day { position: relative; height: 12px; border-radius: 6px; background: #ffffff1c; }
+  .day i { position: absolute; top: 0; bottom: 0; border-radius: 6px; background: linear-gradient(90deg, #38bdf8, #a78bfa); box-shadow: 0 0 10px #38bdf880; }
+  .now { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px #1a2535; }
+  .plan .label { margin-bottom: 9px; font-size: 13px; color: var(--muted); }
+  .clock { position: relative; height: 15px; margin-top: 7px; font-size: 12px; color: var(--muted); }
+  .clock span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
+  .clock span:first-child { transform: none; }
+  .clock span:last-child { transform: translateX(-100%); }
+
+  .sunny { display: flex; align-items: center; gap: 10px; padding: 10px 13px; border-radius: 14px; font-weight: 700; color: #3a2300; background: linear-gradient(90deg, #fde047, #fbbf24); }
+  .sunny svg { flex: none; width: 22px; height: 22px; }
+
+  .actions { display: flex; gap: 8px; }
+  .actions button { flex: 1 1 0; min-width: 0; padding: 12px 4px 10px; display: grid; justify-items: center; gap: 1px; border-radius: 16px; background: var(--panel); transition: box-shadow .4s; }
+  .actions svg { width: 26px; height: 26px; margin-bottom: 4px; color: #cbd5e1; }
+  .actions .title { font-weight: 700; }
+  .actions .state { font-size: 12px; color: var(--muted); text-align: center; }
+  .actions .on svg, .actions .on .state, .actions .ask svg, .actions .ask .state { color: inherit; }
+  .actions .pump.on { background: linear-gradient(135deg, #0369a1, #4f46e5); box-shadow: 0 4px 18px #0ea5e973; }
+  .actions .light.on { background: linear-gradient(135deg, #fde047, #f59e0b); color: #3a2300; box-shadow: 0 4px 18px #fbbf2466; }
+  .actions .robot.on { background: linear-gradient(135deg, #7c3aed, #a21caf); box-shadow: 0 4px 18px #a78bfa66; }
+  .actions .pump.ask { background: linear-gradient(135deg, #c2410c, #be123c); box-shadow: 0 4px 18px #f8717166; }
+  .actions .ask .state { font-weight: 700; }
+  .actions .on.pump svg { animation: spin 2.500s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   [hidden] { display: none !important; }
 
-  @container (max-width: 340px) {
-    .hero, .rest { padding: 16px; }
-    .temp .num { font-size: 48px; }
-    .ph { gap: 12px; }
-    .actions button { padding: 8px; gap: 8px; }
-    .actions svg { width: 34px; height: 34px; padding: 7px; }
+  @container (max-width: 335px) {
+    .root { padding: 14px; }
+    .main { flex-direction: column; }
+    .metrics { flex: none; width: 100%; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+    .metric { flex-direction: column; gap: 5px; text-align: center; }
+    .metric b { font-size: 15px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .pumping .fill { animation: none; background: #fff; }
-    .fill, .pin, .hero { transition: none; }
+    .root::before, .status::before, .actions svg { animation: none !important; }
+    .pumping .comet { display: none; }
+    .arc, .pin { transition: none; }
   }
 `;
 
-const action = (key) => `<button class="${key}" data-toggle="${key}">${icon(key)}<span><span class="title">${LABELS[key]}</span><span class="state"></span></span></button>`;
+const action = (key) => `<button class="${key}" data-toggle="${key}">${icon(key)}<span class="title">${LABELS[key]}</span><span class="state"></span></button>`;
+const metric = (key, label) => `<button class="metric ${key}" data-info="${key}">${icon(key)}<span><b></b><small>${label}</small></span></button>`;
 
 const TEMPLATE = () => `
   <style>${STYLE}</style>
   <ha-card>
     <div class="root">
-      <div class="hero">
-        <div class="head">
-          <div><div class="name"></div><div class="status" aria-live="polite"></div></div>
-          <button class="pump" data-toggle="pump">${icon("pump")}</button>
-        </div>
-        <div class="main">
+      <div class="head">
+        <div><div class="name"></div><div class="when" aria-live="polite"></div></div>
+        <div class="status"></div>
+      </div>
+      <div class="main">
+        <div class="dial">
+          <svg viewBox="0 0 200 200" aria-hidden="true">
+            <defs><linearGradient id="piscina-arc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset=".55" stop-color="#60a5fa"/><stop offset="1" stop-color="#c084fc"/></linearGradient></defs>
+            <g transform="rotate(135 100 100)">
+              <circle class="ticks" cx="100" cy="100" r="70" pathLength="360" stroke-dasharray="${"1 8 ".repeat(30)}1 89"/>
+              <circle class="groove" cx="100" cy="100" r="84"/><circle class="arc" cx="100" cy="100" r="84"/><circle class="comet" cx="100" cy="100" r="84"/>
+            </g>
+          </svg>
           <button class="temp" data-info="temperature"><b><span class="num"></span><span class="unit"></span></b><span class="sub"></span></button>
-          <div class="use"><b></b><span></span></div>
+          <button class="hours" data-info="hours"><b></b><span></span></button>
         </div>
-        <button class="hours" data-info="hours">
-          <div class="line"><b></b><span class="note"></span></div>
-          <div class="rail"><div class="fill"></div></div>
-        </button>
+        <div class="metrics">${metric("power", "Consumo")}${metric("energy", "Gastado hoy")}${metric("dose", "pH-minus")}</div>
       </div>
-      <div class="rest">
-        <div class="sunny" hidden>${icon("sun")}<span></span></div>
-        <button class="ph" data-info="ph">
-          <span><b></b><span class="note"></span></span>
-          <div class="scale">
-            <div class="track"><div class="zone"></div><div class="pin"></div></div>
-            <div class="limits"><span class="min"></span><span class="max"></span></div>
-          </div>
-        </button>
-        <div class="actions">${["light", "robot"].map(action).join("")}</div>
+      <div class="sunny" hidden>${icon("sun")}<span></span></div>
+      <button class="ph panel" data-info="ph">
+        <div class="line"><b></b><span class="note"></span></div>
+        <div class="track"><div class="pin"></div></div>
+        <div class="limits"><span class="min"></span><span class="max"></span></div>
+      </button>
+      <div class="plan panel">
+        <div class="label">Horario del motor</div>
+        <div class="day"><div class="slots"></div><div class="now"></div></div>
+        <div class="clock">${[0, 6, 12, 18, 24].map((h) => `<span style="left:${(h / 24) * 100}%">${h}${h % 24 ? "" : " h"}</span>`).join("")}</div>
       </div>
+      <div class="actions">${["pump", "light", "robot"].map(action).join("")}</div>
     </div>
   </ha-card>
 `;
 
-const LABELS = { light: "Luz", robot: "Robot" };
+const LABELS = { pump: "Motor", light: "Luz", robot: "Robot" };
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
 class PiscinaCard extends HTMLElement {
@@ -206,7 +245,7 @@ class PiscinaCard extends HTMLElement {
     this._asking = false;
   }
 
-  getCardSize() { return 7; }
+  getCardSize() { return 10; }
   getGridOptions() { return { columns: 12, min_columns: 6 }; }
 
   static getStubConfig(hass) {
@@ -222,7 +261,7 @@ class PiscinaCard extends HTMLElement {
     const number = (name, min, max, step) => ({ name, selector: { number: { min, max, step, mode: "box" } } });
     const labels = {
       name: "Nombre", pump: "Motor", power: "Consumo del motor", light: "Luz", robot: "Robot limpiafondos",
-      temperature: "Temperatura del agua", ph: "pH", energy: "Consumo del motor hoy (kWh)", surplus: "Excedente solar (W)", hours: "Horas de depuradora hoy",
+      temperature: "Temperatura del agua", ph: "pH", energy: "Consumo del motor hoy (kWh)", dose: "Nivel de pH-minus", surplus: "Excedente solar (W)", hours: "Horas de depuradora hoy",
       ph_min: "pH mínimo ideal", ph_max: "pH máximo ideal", target_hours: "Horas objetivo al día",
       stale_hours: "Avisar si la temperatura no cambia en (horas)", confirm_pump: "Pedir confirmación al tocar el motor",
       schedule: "Horario del motor, p. ej. 11:30-13:30", surplus_min: "Avisar con un excedente desde (W)",
@@ -239,6 +278,7 @@ class PiscinaCard extends HTMLElement {
         entity("hours", ["sensor"]),
         entity("energy", ["sensor"]),
         entity("surplus", ["sensor"]),
+        entity("dose", ["sensor"]),
         { name: "schedule", selector: { text: {} } },
         number("ph_min", 6, 9, 0.1),
         number("ph_max", 6, 9, 0.1),
@@ -291,12 +331,13 @@ class PiscinaCard extends HTMLElement {
     this._renderPh($);
     this._renderHours($);
     this._renderPump($);
-    this._renderUse($);
+    this._renderMetrics($);
     this._renderSurplus($);
-    for (const key of ["light", "robot"]) this._renderButton($, key);
-    $(".actions").hidden = !(c.light || c.robot);
-    $(".main").hidden = $(".temp").hidden && $(".use").hidden;
-    $(".rest").hidden = $(".sunny").hidden && $(".ph").hidden && $(".actions").hidden;
+    for (const key of ["pump", "light", "robot"]) this._renderButton($, key);
+    $(".root").classList.toggle("lit", this._isOn("light"));
+    $(".dial").hidden = !(c.temperature || c.hours);
+    $(".main").hidden = $(".dial").hidden && $(".metrics").hidden;
+    $(".actions").hidden = !(c.pump || c.light || c.robot);
   }
 
   _renderTemperature($) {
@@ -312,7 +353,7 @@ class PiscinaCard extends HTMLElement {
     $(".temp .num").textContent = value === null ? "—" : this._format(value, 1);
     $(".temp .unit").textContent = value === null ? "" : unit;
     $(".temp .sub").textContent =
-      value === null ? "Temperatura sin datos" : stale ? `Sin cambios desde hace ${this._age(age)}` : "Temperatura del agua";
+      value === null ? "Agua sin datos" : stale ? `Sin cambios hace ${this._age(age)}` : "Agua";
   }
 
   _renderPh($) {
@@ -321,16 +362,17 @@ class PiscinaCard extends HTMLElement {
     if (!c.ph) return;
     const value = this._number("ph");
     const pos = (n) => ((clamp(n, PH_LOW, PH_HIGH) - PH_LOW) / (PH_HIGH - PH_LOW)) * 100;
-    let note = "Correcto";
-    if (value === null) note = "Sin datos";
-    else if (value < PH_LOW || value > PH_HIGH) note = "Lectura dudosa";
-    else if (value < c.ph_min) note = "Bajo";
-    else if (value > c.ph_max) note = "Alto";
-    $(".ph").classList.toggle("off", note !== "Correcto");
+    // Ámbar hasta 0,2 fuera del ideal; rojo a partir de ahí.
+    let [note, tone] = ["Correcto", ""];
+    if (value === null) [note, tone] = ["Sin datos", "warn"];
+    else if (value < PH_LOW || value > PH_HIGH) [note, tone] = ["Lectura dudosa", "bad"];
+    else if (value < c.ph_min) [note, tone] = ["Bajo", c.ph_min - value > 0.2 ? "bad" : "warn"];
+    else if (value > c.ph_max) [note, tone] = ["Alto", value - c.ph_max > 0.2 ? "bad" : "warn"];
+    $(".ph").classList.toggle("warn", tone === "warn");
+    $(".ph").classList.toggle("bad", tone === "bad");
     $(".ph b").textContent = value === null ? "pH —" : `pH ${this._format(value, 2)}`;
     $(".ph .note").textContent = note;
-    $(".zone").style.left = `${pos(c.ph_min)}%`;
-    $(".zone").style.width = `${pos(c.ph_max) - pos(c.ph_min)}%`;
+    $(".track").style.background = `linear-gradient(90deg, #ef4444, #fbbf24 ${pos(c.ph_min - 0.2)}%, #34d399 ${pos(c.ph_min)}%, #34d399 ${pos(c.ph_max)}%, #fbbf24 ${pos(c.ph_max + 0.2)}%, #ef4444)`;
     for (const key of ["min", "max"]) {
       $(`.limits .${key}`).textContent = this._format(c[`ph_${key}`], 1);
       $(`.limits .${key}`).style.left = `${pos(c[`ph_${key}`])}%`;
@@ -349,47 +391,54 @@ class PiscinaCard extends HTMLElement {
 
   _renderPump($) {
     const c = this._config;
-    const button = $(".pump");
-    button.hidden = !c.pump;
     $(".status").hidden = !c.pump;
-    if (!c.pump) return;
     const state = this._state("pump")?.state;
-    const on = state === "on";
-    const known = on || state === "off";
+    const known = state === "on" || state === "off";
     if (!known) this._asking = false;
-    const { text, alert } = this._asking
-      ? { text: `Toca otra vez para ${on ? "apagar" : "encender"}`, alert: true }
-      : known ? this._pumpStatus(on) : { text: "Motor sin conexión", alert: true };
-    $(".status").textContent = text;
-    $(".status").classList.toggle("alert", alert);
-    button.disabled = !known;
-    button.classList.toggle("on", on && !this._asking);
-    button.classList.toggle("ask", Boolean(this._asking));
-    button.setAttribute("aria-pressed", String(on));
-    button.setAttribute("aria-label", on ? "Apagar el motor" : "Encender el motor");
+    $(".status").textContent = !known ? "Sin conexión" : state === "on" ? "En marcha" : "Parada";
+    const plan = c.pump && known ? this._plan(state === "on") : { text: "", alert: false };
+    $(".when").textContent = plan.text;
+    $(".when").classList.toggle("alert", plan.alert);
+    $(".when").hidden = !plan.text;
+
+    $(".plan").hidden = !c.windows.length;
+    if (!c.windows.length) return;
+    // Un tramo que cruza la medianoche se pinta en dos trozos.
+    const parts = c.windows.flatMap(({ start, end }) => (start < end ? [[start, end]] : [[start, 1440], [0, end]]));
+    $(".slots").replaceChildren(...parts.map(([start, end]) => {
+      const slot = document.createElement("i");
+      slot.style.left = `${(start / 1440) * 100}%`;
+      slot.style.width = `${((end - start) / 1440) * 100}%`;
+      return slot;
+    }));
+    $(".now").style.left = `${(this._minutesNow() / 1440) * 100}%`;
   }
 
-  _pumpStatus(on) {
+  _plan(on) {
     const windows = this._config.windows;
-    if (!windows.length) return { text: on ? "En marcha" : "Parada", alert: false };
+    if (!windows.length) return { text: "", alert: false };
     const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
     const now = this._minutesNow();
     const current = windows.find(({ start, end }) => (start < end ? now >= start && now < end : now >= start || now < end));
-    if (current && on) return { text: `En marcha hasta las ${clock(current.end)}`, alert: false };
-    if (current) return { text: "Parada en su horario", alert: true };
-    if (on) return { text: "En marcha fuera de horario", alert: false };
+    if (current && on) return { text: `Hasta las ${clock(current.end)}`, alert: false };
+    if (current) return { text: "Debería estar en marcha", alert: true };
+    if (on) return { text: "Fuera de horario", alert: false };
     const wait = ({ start }) => (start - now + 1440) % 1440;
     const next = windows.reduce((a, b) => (wait(b) < wait(a) ? b : a));
     return { text: `Arranca ${next.start < now ? "mañana " : ""}a las ${clock(next.start)}`, alert: false };
   }
 
-  _renderUse($) {
-    // Con el motor parado algunos enchufes conservan el último consumo: no se muestra.
-    const watts = this._isOn("pump") ? this._number("power") : null;
-    const kwh = this._number("energy");
-    $(".use b").textContent = watts === null ? "" : `${this._format(watts, 0)} W`;
-    $(".use span").textContent = kwh === null ? "" : `${this._format(kwh, 1)} kWh hoy`;
-    $(".use").hidden = watts === null && kwh === null;
+  _renderMetrics($) {
+    const c = this._config;
+    const show = (key, digits, unit, value = this._number(key)) => {
+      $(`.metric.${key}`).hidden = !c[key];
+      $(`.metric.${key} b`).textContent = value === null ? "—" : `${this._format(value, digits)} ${unit}`;
+    };
+    // Con el motor apagado algunos enchufes conservan el último consumo: se muestra 0.
+    show("power", 0, "W", !c.pump || this._isOn("pump") ? this._number("power") : this._state("pump")?.state === "off" ? 0 : null);
+    show("energy", 1, "kWh");
+    show("dose", 2, this._state("dose")?.attributes?.unit_of_measurement ?? "");
+    $(".metrics").hidden = !(c.power || c.energy || c.dose);
   }
 
   _renderSurplus($) {
@@ -404,9 +453,11 @@ class PiscinaCard extends HTMLElement {
     $(".hours").hidden = !c.hours;
     if (!c.hours) return;
     const value = this._number("hours");
-    $(".hours b").textContent = value === null ? "Horas sin datos" : `${this._format(value, 1)} h depuradas hoy`;
-    $(".hours .note").textContent = value !== null && value >= c.target_hours ? "Completado" : `de ${this._format(c.target_hours, 1)} h`;
-    $(".fill").style.width = `${value === null ? 0 : clamp((value / c.target_hours) * 100, 0, 100)}%`;
+    $(".hours b").textContent = value === null ? "—" : `${this._format(value, 1)} de ${this._format(c.target_hours, 1)} h`;
+    $(".hours span").textContent = value === null ? "horas sin datos" : value >= c.target_hours ? "completado" : "depuradas";
+    const done = value === null ? 0 : clamp(value / c.target_hours, 0, 1);
+    $(".arc").style.strokeDasharray = `${ARC * done} ${TURN}`;
+    $(".arc").style.opacity = done ? 1 : 0;
   }
 
   _renderButton($, key) {
@@ -415,11 +466,14 @@ class PiscinaCard extends HTMLElement {
     if (button.hidden) return;
     const state = this._state(key)?.state;
     const on = this._isOn(key);
-    button.disabled = !state || state === "unavailable";
-    button.classList.toggle("on", on);
+    button.disabled = !state || state === "unavailable" || state === "unknown";
+    const asking = key === "pump" && Boolean(this._asking);
+    button.classList.toggle("on", on && !asking);
+    button.classList.toggle("ask", asking);
     button.setAttribute("aria-pressed", String(on));
-    const words = key === "light" ? ["Encendida", "Apagada"] : ["Limpiando", "Parado"];
-    button.querySelector(".state").textContent = button.disabled ? "Sin conexión" : words[on ? 0 : 1];
+    const words = { pump: ["Encendido", "Apagado"], light: ["Encendida", "Apagada"], robot: ["Limpiando", "Parado"] }[key];
+    button.querySelector(".state").textContent =
+      asking ? (on ? "¿Apagar?" : "¿Encender?") : button.disabled ? "Sin conexión" : words[on ? 0 : 1];
   }
 
   _onClick(ev) {
