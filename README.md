@@ -58,7 +58,7 @@ dose: sensor.piscina_ph_minus
 |---|---|---|
 | `name` | `Piscina` | Título |
 | `pump` | | Interruptor del motor |
-| `power` | | Consumo del motor; solo se muestra en marcha |
+| `power` | | Consumo del motor; con el motor parado muestra 0 W |
 | `light` | | Luz de la piscina |
 | `robot` | | Robot limpiafondos (`switch` o `vacuum`) |
 | `temperature` | | Temperatura del agua |
@@ -83,3 +83,7 @@ Con [Playwright](https://playwright.dev) instalado:
 ```bash
 node test/piscina-card.test.cjs
 ```
+
+## Licencia
+
+[MIT](LICENSE)
