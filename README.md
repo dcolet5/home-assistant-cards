@@ -6,6 +6,7 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 - [Energía solar](#energía-solar): placas, casa y red en directo, y cómo va el día.
 - [El tiempo](#el-tiempo): ahora, viento, próximas 24 horas y previsión por días.
 - [Cámaras](#cámaras): una en grande, las demás en pequeño y las detecciones del día.
+- [Climatización](#climatización): calefacción y aire acondicionado, con el objetivo, los modos y el día.
 
 ## Instalación
 
@@ -231,6 +232,39 @@ De cada cámara solo hace falta `entity`:
 | `light` | Luz o interruptor para el botón de la bombilla |
 | `visitor`, `person`, `package`, `vehicle`, `animal`, `motion` | Sensores `binary_sensor` de detección |
 
+## Climatización
+
+| Calentando | Frío | En espera |
+|---|---|---|
+| ![Tarjeta de climatización con la calefacción en marcha](docs/clima-calentando.png) | ![Tarjeta de climatización con el aire en frío](docs/clima-frio.png) | ![Tarjeta de climatización en espera](docs/clima-espera.png) |
+
+Las capturas usan datos de ejemplo.
+
+- Varios termostatos en una tarjeta: toca uno para verlo y manejarlo.
+- El punto blanco es la temperatura de ahora y el anillo, el objetivo. El arco late mientras el equipo trabaja.
+- Las pulsaciones seguidas de `+` y `−` se envían como una sola orden, para no gastar el límite diario de algunos equipos.
+- Solo salen los modos, el ventilador y los usos que admite cada termostato.
+- Últimas 24 horas: temperatura, objetivo, cuándo ha funcionado y cuánto tiempo. Si el termostato no dice cuándo trabaja, cuenta el tiempo encendido.
+
+### Configuración
+
+```yaml
+type: custom:clima-card
+name: Climatización
+outdoor: sensor.temperatura_exterior
+zones:
+  - entity: climate.calefaccion
+    name: Calefacción
+  - entity: climate.aire_salon
+    name: Salón
+```
+
+| Opción | Por defecto | Qué es |
+|---|---|---|
+| `zones` | | Lista de termostatos (`climate`). Obligatoria; con uno solo vale `entity` |
+| `name` | `Climatización` | Título de la tarjeta |
+| `outdoor` | | Sensor de temperatura exterior |
+
 ## Pruebas
 
 Con [Playwright](https://playwright.dev) instalado:
@@ -240,6 +274,7 @@ node test/piscina-card.test.cjs
 node test/energia-card.test.cjs
 node test/tiempo-card.test.cjs
 node test/camaras-card.test.cjs
+node test/clima-card.test.cjs
 ```
 
 ## Licencia

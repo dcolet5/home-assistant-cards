@@ -1,7 +1,7 @@
-/* home-assistant-cards · piscina-card, energia-card, tiempo-card y camaras-card
+/* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card y clima-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "7.0.0";
+const VERSION = "8.0.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -2044,4 +2044,521 @@ if (!customElements.get("camaras-card")) {
     documentationURL: "https://github.com/dcolet5/home-assistant-cards",
   });
   console.info(`camaras-card ${VERSION}`);
+}
+
+/* ---------------------------------------------------------------- clima-card */
+
+// Modos en el orden en que se muestran: [texto, icono, tono].
+const CLIMATE_MODES = {
+  off: ["Apagado", "off", ""], heat: ["Calor", "flame", "hot"], cool: ["Frío", "snow", "cold"], heat_cool: ["Auto", "auto", "air"],
+  auto: ["Auto", "auto", "air"], dry: ["Secar", "drop", "air"], fan_only: ["Aire", "fan", "air"],
+};
+const CLIMATE_ACTIONS = {
+  heating: ["Calentando", "hot"], preheating: ["Precalentando", "hot"], defrosting: ["Desescarchando", "air"], cooling: ["Enfriando", "cold"],
+  drying: ["Secando", "air"], fan: ["Ventilando", "air"], idle: ["En espera", ""], off: ["Apagado", ""],
+};
+const CLIMATE_PRESETS = {
+  none: "Normal", manual: "Manual", auto: "Programa", schedule: "Programa", temporary_manual: "Temporal", away: "Ausente", eco: "Eco",
+  comfort: "Confort", boost: "Máximo", sleep: "Noche", home: "En casa", activity: "Actividad",
+};
+const CLIMATE_FANS = { auto: "Auto", low: "Baja", medium: "Media", high: "Alta", on: "Sí", off: "No", quiet: "Silencio" };
+const CLIMATE_ICONS = {
+  off: '<path d="M12 4v8M7.500 6.800a7 7 0 1 0 9 0"/>',
+  flame: '<path d="M12 3c.5 3.500 5.500 5.500 5.500 11a5.500 5.500 0 0 1-11 0c0-2 .9-3.500 2-4.700.4 1.200 1 1.900 1.900 2.300C10 8.500 10.300 5.500 12 3z"/>',
+  snow: '<path d="M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9M9.800 4.700 12 6.800l2.200-2.100M9.800 19.300l2.200-2.100 2.200 2.100"/>',
+  auto: '<path d="M5 9a7.500 7.500 0 0 1 13.500-1.500M19 15a7.500 7.500 0 0 1-13.500 1.500M18.800 3.500v4.200h-4.200M5.200 20.500v-4.200h4.200"/>',
+  drop: '<path d="M12 3.500c3 3.700 5.500 6.700 5.500 10a5.500 5.500 0 0 1-11 0c0-3.300 2.500-6.300 5.500-10z"/>',
+  fan: '<path d="M3 9h11a2.500 2.500 0 1 0-2.400-3.200M3 13h15a2.500 2.500 0 1 1-2.400 3.200M3 17h8"/>',
+};
+const SEND_MS = 900;
+const HOLD_MS = 15000;
+
+const CLIMATE_STYLE = `
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+    --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --hot: #fb923c; --cold: #38bdf8; --air: #cbd5e1; }
+  ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--cold); outline-offset: 2px; }
+  button:disabled { cursor: not-allowed; opacity: .4; }
+  svg { display: block; }
+  .root { position: relative; overflow: hidden; height: 100%; box-sizing: border-box; align-content: start; padding: 16px;
+    border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14; background: var(--bg); --tone: #64748b;
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+  .hot { --tone: var(--hot); } .cold { --tone: var(--cold); } .air { --tone: var(--air); }
+
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .name { min-width: 0; font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .outdoor { flex: none; padding: 5px 11px; border-radius: 99px; font-size: 13px; color: var(--muted); background: var(--panel); }
+  .outdoor b { color: #f1f5f9; }
+
+  .zones { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+  .zone { min-width: 0; padding: 9px 12px; border-radius: 14px; background: var(--panel); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: center; --tone: #64748b; }
+  .zone.hot { --tone: var(--hot); } .zone.cold { --tone: var(--cold); } .zone.air { --tone: var(--air); }
+  .zone.on { box-shadow: inset 0 0 0 2px #e2e8f0; }
+  .zone span { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .zone b { grid-row: span 2; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .zone small { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+  .zone small::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
+
+  .control { display: flex; align-items: center; justify-content: center; gap: 14px; margin-bottom: -26px; }
+  .step { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: #ffffff17; transition: background .2s; }
+  .step:not(:disabled):active { background: #ffffff33; }
+  .step svg { width: 22px; height: 22px; }
+  .dial { position: relative; flex: 0 1 204px; min-width: 0; aspect-ratio: 1; border-radius: 50%; text-align: center; }
+  .dial > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .dial path { fill: none; stroke-width: 11; stroke-linecap: round; }
+  .dial .track { stroke: #ffffff17; }
+  .dial .span { stroke: var(--tone); opacity: .85; }
+  .working .dial .span { animation: breathe 2.600s ease-in-out infinite; filter: drop-shadow(0 0 7px var(--tone)); }
+  @keyframes breathe { 50% { opacity: .4; } }
+  .dial .now { fill: #f1f5f9; }
+  .dial .goal { fill: #17243a; stroke: var(--tone); stroke-width: 5; }
+  .face { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; }
+  .face small { font-size: 14px; font-weight: 600; color: var(--tone); }
+  .face small.calm { color: var(--muted); }
+  .face b { font-size: 46px; line-height: 1.100; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .face span { color: var(--muted); }
+  .face span i { font-style: normal; font-weight: 700; font-size: 16px; color: #f1f5f9; font-variant-numeric: tabular-nums; }
+  .hint { margin-top: 2px; text-align: center; font-size: 13px; color: var(--muted); }
+  .notice { padding: 9px 13px; border-radius: 12px; font-weight: 600; color: var(--hot); background: color-mix(in srgb, var(--hot) 14%, transparent); }
+
+  .modes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 7px; }
+  .mode { display: grid; justify-items: center; gap: 3px; padding: 8px 2px; border-radius: 13px; background: var(--panel); font-size: 12px; font-weight: 600; color: var(--muted); }
+  .modes.many { gap: 5px; }
+  .many .mode { padding: 8px 0; font-size: 11px; }
+  .mode svg { width: 21px; height: 21px; }
+  .mode.on { color: #f1f5f9; background: #ffffff24; }
+  .mode.on.hot, .mode.on.cold { color: var(--tone); background: color-mix(in srgb, var(--tone) 20%, transparent); }
+  .option { display: grid; grid-template-columns: 82px minmax(0, 1fr); align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+  .choices { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; padding: 3px; border-radius: 12px; background: var(--panel); }
+  .choices button { padding: 6px 2px; border-radius: 9px; text-align: center; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .choices button.on { color: #f1f5f9; background: #ffffff24; }
+
+  .panel { padding: 12px 13px; border-radius: 14px; background: var(--panel); min-width: 0; }
+  .line { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .label { flex: none; font-size: 13px; color: var(--muted); }
+  .ran { font-size: 13px; font-weight: 600; text-align: right; }
+  .chart { position: relative; height: 86px; margin-top: 24px; }
+  .chart svg { width: 100%; height: 100%; overflow: visible; }
+  .chart path { fill: none; vector-effect: non-scaling-stroke; }
+  .chart .curve { stroke: #e2e8f0; stroke-width: 2.500; stroke-linejoin: round; stroke-linecap: round; }
+  .chart .target { stroke: var(--muted); stroke-width: 1.500; stroke-dasharray: 4 4; }
+  .chart rect { fill: var(--tone); opacity: .28; }
+  .peaks span { position: absolute; transform: translate(-50%, -100%); margin-top: -7px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .peaks .low { transform: translateX(-50%); margin-top: 6px; }
+  .peaks i { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px #1b2a3f; }
+  .ticks { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .key { margin-top: 5px; font-size: 12px; color: var(--muted); }
+  [hidden] { display: none !important; }
+
+  @container (max-width: 335px) {
+    .root { padding: 14px; }
+    .control { gap: 8px; }
+    .step { width: 42px; height: 42px; }
+    .face b { font-size: 34px; }
+    .face span { font-size: 12px; }
+    .face span i { font-size: 14px; }
+    .modes { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .zones, .option { grid-template-columns: minmax(0, 1fr); }
+    .option { gap: 5px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .dial .span { animation: none !important; } }
+`;
+
+const plainIcon = (body) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const DIAL_START = 135;
+const DIAL_SWEEP = 270;
+const dialPoint = (share) => {
+  const angle = ((DIAL_START + share * DIAL_SWEEP) * Math.PI) / 180;
+  return [100 + 84 * Math.cos(angle), 100 + 84 * Math.sin(angle)].map((v) => v.toFixed(2));
+};
+const dialArc = (from, to) => {
+  const [a, b] = from < to ? [from, to] : [to, from];
+  return `M${dialPoint(a).join(" ")}A84 84 0 ${(b - a) * DIAL_SWEEP > 180 ? 1 : 0} 1 ${dialPoint(b).join(" ")}`;
+};
+
+const CLIMATE_TEMPLATE = `
+  <style>${CLIMATE_STYLE}</style>
+  <ha-card>
+    <div class="root">
+      <div class="head"><div class="name"></div><button class="outdoor" data-act="outdoor">Fuera <b></b></button></div>
+      <div class="zones"></div>
+      <div class="control">
+        <button class="step" data-act="down" aria-label="Bajar la temperatura">${plainIcon('<path d="M6 12h12"/>')}</button>
+        <button class="dial" data-act="info">
+          <svg viewBox="0 0 200 200" aria-hidden="true">
+            <path class="track" d="${dialArc(0, 1)}"/><path class="span"/><circle class="now" r="5.500"/><circle class="goal" r="9"/>
+          </svg>
+          <div class="face"><small></small><b></b><span>Objetivo <i></i></span></div>
+        </button>
+        <button class="step" data-act="up" aria-label="Subir la temperatura">${plainIcon('<path d="M12 6v12M6 12h12"/>')}</button>
+      </div>
+      <div class="hint"></div>
+      <div class="notice" role="alert" hidden></div>
+      <div class="modes"></div>
+      <div class="option fan"><span>Ventilador</span><div class="choices"></div></div>
+      <div class="option preset"><span>Uso</span><div class="choices"></div></div>
+      <div class="panel" hidden>
+        <div class="line"><span class="label">Últimas 24 horas</span><span class="ran"></span></div>
+        <div class="chart">
+          <svg viewBox="0 0 240 100" preserveAspectRatio="none" aria-hidden="true"><g class="runs"></g><path class="target"/><path class="curve"/></svg>
+          <div class="peaks"></div>
+        </div>
+        <div class="ticks"></div>
+        <div class="key">Línea discontinua: temperatura objetivo</div>
+      </div>
+    </div>
+  </ha-card>
+`;
+
+class ClimaCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = CLIMATE_TEMPLATE;
+    this._pending = new Map();
+    this._history = new Map();
+    this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
+  }
+
+  setConfig(config) {
+    const list = config?.zones ?? (config?.entity ? [{ entity: config.entity }] : []);
+    if (!Array.isArray(list) || !list.length) throw new Error("Indica al menos un termostato en zones");
+    const zones = list.map((z) => (typeof z === "string" ? { entity: z } : z));
+    if (zones.some((z) => !z?.entity?.startsWith?.("climate."))) throw new Error("Cada elemento de zones necesita una entidad climate");
+    this._config = { name: "Climatización", ...config, zones };
+    this._selected = Math.min(this._selected ?? 0, zones.length - 1);
+    this._history.clear();
+    this.shadowRoot.querySelector(".zones").replaceChildren(...zones.map((_, index) => {
+      const button = document.createElement("button");
+      button.className = "zone";
+      button.dataset.index = index;
+      button.innerHTML = "<span></span><b></b><small></small>";
+      return button;
+    }));
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  connectedCallback() {
+    this._timer = setInterval(() => this._render(), 60000);
+    this._render();
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    clearTimeout(this._noticeTimer);
+    // Lo que se haya pulsado y aún no se haya enviado, se envía.
+    for (const id of this._pending.keys()) this._send(id);
+  }
+
+  getCardSize() { return 10; }
+  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+
+  static getStubConfig(hass) {
+    const ids = Object.keys(hass?.states ?? {}).filter((id) => id.startsWith("climate.") && hass.states[id].state !== "unavailable");
+    return { zones: ids.slice(0, 2).map((entity) => ({ entity })) };
+  }
+
+  static getConfigForm() {
+    const labels = { name: "Nombre", zones: "Termostatos", outdoor: "Temperatura exterior" };
+    return {
+      schema: [
+        { name: "name", selector: { text: {} } },
+        { name: "zones", required: true, selector: { object: { multiple: true, label_field: "name", description_field: "entity", fields: {
+          entity: { label: "Termostato", required: true, selector: { entity: { filter: { domain: "climate" } } } }, name: { label: "Nombre", selector: { text: {} } },
+        } } } },
+        { name: "outdoor", selector: { entity: { filter: { domain: "sensor", device_class: "temperature" } } } },
+      ],
+      computeLabel: (field) => labels[field.name] ?? field.name,
+    };
+  }
+
+  /* ---- lectura ---- */
+
+  _number(value) { return value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) ? null : Number(value); }
+  _degrees(value, fixed = false) { return value === null ? "—" : `${formatNumber(this._hass, value, 1, fixed)}°`; }
+
+  _tone(state, action) { return action ? CLIMATE_ACTIONS[action]?.[1] ?? "" : CLIMATE_MODES[state]?.[2] ?? ""; }
+
+  _read(zone) {
+    const stateObj = this._hass.states[zone.entity];
+    const attr = stateObj?.attributes ?? {};
+    const works = Boolean(stateObj) && !["unavailable", "unknown"].includes(stateObj.state);
+    const mode = works ? stateObj.state : null;
+    const action = works && mode !== "off" ? attr.hvac_action : null;
+    const pending = this._pending.get(zone.entity);
+    const target = this._number(attr.temperature);
+    if (pending?.sent && (target === pending.value || Date.now() > pending.until)) this._pending.delete(zone.entity);
+    return {
+      works, mode, action, attr, name: zone.name || attr.friendly_name || zone.entity,
+      now: works ? this._number(attr.current_temperature) : null,
+      target: works ? this._pending.get(zone.entity)?.value ?? target : null,
+      low: this._number(attr.target_temp_low), high: this._number(attr.target_temp_high),
+      tone: works ? this._tone(mode, action) : "",
+      status: !works ? "Sin conexión" : mode === "off" ? "Apagado" : CLIMATE_ACTIONS[action]?.[0] ?? CLIMATE_MODES[mode]?.[0] ?? mode,
+    };
+  }
+
+  /* ---- acciones ---- */
+
+  _click(ev) {
+    const button = ev.target.closest?.("button");
+    if (!button || button.disabled || !this._hass) return;
+    const { index, act, mode, fan, preset } = button.dataset;
+    const entity_id = this._config.zones[this._selected].entity;
+    if (index !== undefined) {
+      this._selected = Number(index);
+      this._render();
+    } else if (act === "up" || act === "down") this._nudge(act === "up" ? 1 : -1);
+    else if (act) this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: act === "outdoor" ? this._config.outdoor : entity_id } }));
+    else if (mode) this._call("set_hvac_mode", { entity_id, hvac_mode: mode });
+    else if (fan) this._call("set_fan_mode", { entity_id, fan_mode: fan });
+    else if (preset) this._call("set_preset_mode", { entity_id, preset_mode: preset });
+  }
+
+  // Varias pulsaciones seguidas se envían como una sola orden: hay equipos con un límite diario.
+  _nudge(direction) {
+    const zone = this._config.zones[this._selected];
+    const { target, attr } = this._read(zone);
+    if (target === null) return;
+    const step = this._number(attr.target_temp_step) || 0.5;
+    const value = clamp(Math.round((target + direction * step) / step) * step, attr.min_temp ?? 5, attr.max_temp ?? 35);
+    clearTimeout(this._pending.get(zone.entity)?.timer);
+    this._pending.set(zone.entity, { value: Number(value.toFixed(2)), timer: setTimeout(() => this._send(zone.entity), SEND_MS) });
+    this._render();
+  }
+
+  _send(id) {
+    const pending = this._pending.get(id);
+    if (!pending || pending.sent) return;
+    clearTimeout(pending.timer);
+    if (this._number(this._hass.states[id]?.attributes?.temperature) === pending.value) {
+      this._pending.delete(id);
+      return;
+    }
+    Object.assign(pending, { sent: true, until: Date.now() + HOLD_MS });
+    setTimeout(() => this._render(), HOLD_MS + 100);
+    this._call("set_temperature", { entity_id: id, temperature: pending.value }, () => {
+      if (this._pending.get(id) === pending) this._pending.delete(id);
+    });
+  }
+
+  async _call(service, data, undo) {
+    try {
+      await this._hass.callService("climate", service, data);
+    } catch {
+      undo?.();
+      const notice = this.shadowRoot.querySelector(".notice");
+      notice.textContent = "No se ha podido hacer el cambio";
+      notice.hidden = false;
+      clearTimeout(this._noticeTimer);
+      this._noticeTimer = setTimeout(() => { notice.hidden = true; }, 6000);
+      this._render();
+    }
+  }
+
+  /* ---- historial ---- */
+
+  async _loadHistory(id) {
+    const now = Date.now();
+    const saved = this._history.get(id);
+    if (!this.isConnected || !this._hass.callWS || now - (saved?.at ?? 0) < 5 * 60000) return;
+    const entry = { at: now, points: saved?.points ?? null };
+    this._history.set(id, entry);
+    try {
+      const data = await this._hass.callWS({
+        type: "history/history_during_period", start_time: new Date(now - DAY_MS).toISOString(), end_time: new Date(now).toISOString(),
+        entity_ids: [id], minimal_response: false, no_attributes: false, significant_changes_only: false,
+      });
+      entry.points = (data?.[id] ?? []).map((p) => ({
+        at: Math.max(p.lu * 1000, now - DAY_MS),
+        now: this._number(p.a?.current_temperature), target: this._number(p.a?.temperature),
+        on: !["unavailable", "unknown", "off"].includes(p.s),
+        tone: ["unavailable", "unknown", "off"].includes(p.s) ? "" : this._tone(p.s, p.a?.hvac_action),
+      }));
+    } catch {
+      entry.points = null;
+    }
+    this._render();
+  }
+
+  /* ---- pintado ---- */
+
+  _render() {
+    if (!this._config || !this._hass) return;
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    const zones = this._config.zones.map((z) => this._read(z));
+    const zone = zones[this._selected];
+    $(".name").textContent = zones.length > 1 || this._config.name !== "Climatización" ? this._config.name : zone.name;
+    const outdoor = this._number(this._hass.states[this._config.outdoor]?.state);
+    $(".outdoor").hidden = outdoor === null;
+    $(".outdoor b").textContent = this._degrees(outdoor);
+
+    $(".zones").hidden = zones.length < 2;
+    this.shadowRoot.querySelectorAll(".zone").forEach((el, i) => {
+      el.className = `zone ${zones[i].tone} ${i === this._selected ? "on" : ""}`;
+      el.setAttribute("aria-pressed", String(i === this._selected));
+      el.querySelector("span").textContent = zones[i].name;
+      el.querySelector("b").textContent = this._degrees(zones[i].now);
+      el.querySelector("small").textContent = zones[i].status;
+    });
+    this._renderDial($, zone);
+    this._renderOptions($, zone);
+    const { entity } = this._config.zones[this._selected];
+    this._renderHistory($, this._history.get(entity)?.points);
+    this._loadHistory(entity);
+  }
+
+  _renderDial($, zone) {
+    const { attr, mode, now, target } = zone;
+    const running = zone.works && mode !== "off";
+    const range = running && target === null && zone.low !== null && zone.high !== null;
+    $(".root").className = `root ${zone.tone} ${zone.action && zone.action !== "idle" && zone.tone ? "working" : ""}`;
+    const min = this._number(attr.min_temp) ?? 5;
+    const max = this._number(attr.max_temp) ?? 35;
+    const share = (t) => clamp((t - min) / (max - min || 1), 0, 1);
+    const place = (el, t) => {
+      el.style.display = t === null ? "none" : "";
+      if (t !== null) el.setAttribute("transform", `translate(${dialPoint(share(t)).join(" ")})`);
+    };
+    const goal = running ? target : null;
+    place($(".now"), now);
+    place($(".goal"), goal);
+    const [from, to] = range ? [zone.low, zone.high] : [now, goal];
+    const drawn = from !== null && to !== null && share(from) !== share(to);
+    $(".span").style.display = drawn ? "" : "none";
+    if (drawn) $(".span").setAttribute("d", dialArc(share(from), share(to)));
+
+    $(".face small").textContent = zone.status;
+    $(".face small").classList.toggle("calm", !zone.tone);
+    $(".face b").textContent = this._degrees(now);
+    $(".face span").hidden = !range && goal === null;
+    $(".face i").textContent = range ? `${this._degrees(zone.low)} – ${this._degrees(zone.high)}` : this._degrees(goal);
+    $(".dial").setAttribute("aria-label", `${zone.name}: ${zone.status}`);
+    for (const el of this.shadowRoot.querySelectorAll(".step")) el.disabled = goal === null || goal === (el.dataset.act === "up" ? max : min);
+
+    const idle = zone.action === "idle" && now !== null && goal !== null;
+    $(".hint").textContent = idle && mode === "heat" && now >= goal ? "Ya hace más calor del que pides"
+      : idle && mode === "cool" && now <= goal ? "Ya hace más fresco del que pides" : "";
+    $(".hint").hidden = !$(".hint").textContent;
+  }
+
+  _renderOptions($, zone) {
+    const { attr, mode, works } = zone;
+    const fill = (box, items, make) => {
+      const key = JSON.stringify(items);
+      if (box.dataset.key !== key) {
+        box.dataset.key = key;
+        box.replaceChildren(...items.map(make));
+      }
+      for (const el of box.children) el.disabled = !works;
+    };
+    const mark = (box, key, value) => {
+      for (const el of box.children) {
+        el.classList.toggle("on", el.dataset[key] === value);
+        el.setAttribute("aria-pressed", String(el.dataset[key] === value));
+      }
+    };
+    const known = Object.keys(CLIMATE_MODES).filter((m) => attr.hvac_modes?.includes(m));
+    $(".modes").hidden = !works || known.length < 2;
+    $(".modes").classList.toggle("many", known.length > 5);
+    fill($(".modes"), known, (name) => {
+      const [label, image, tone] = CLIMATE_MODES[name];
+      const button = document.createElement("button");
+      button.className = `mode ${tone}`;
+      button.dataset.mode = name;
+      button.innerHTML = plainIcon(CLIMATE_ICONS[image]);
+      button.append(name === "auto" && known.includes("heat_cool") ? "Programa" : label);
+      return button;
+    });
+    mark($(".modes"), "mode", mode);
+
+    const choices = (sel, key, items, labels, current) => {
+      const box = $(`${sel} .choices`);
+      $(sel).hidden = !works || mode === "off" || items.length < 2;
+      fill(box, items, (name) => {
+        const button = document.createElement("button");
+        button.dataset[key] = name;
+        button.textContent = labels[name.toLowerCase()] ?? name;
+        return button;
+      });
+      mark(box, key, current);
+    };
+    choices(".fan", "fan", attr.fan_modes ?? [], CLIMATE_FANS, attr.fan_mode);
+    let presets = attr.preset_modes ?? [];
+    // Los estados intermedios solo salen cuando están puestos.
+    if (presets.includes("manual")) presets = presets.filter((p) => !["none", "temporary_manual"].includes(p) || p === attr.preset_mode);
+    else presets = [...presets].sort((a, b) => (b === "none") - (a === "none"));
+    choices(".preset", "preset", presets, CLIMATE_PRESETS, attr.preset_mode);
+  }
+
+  _renderHistory($, points) {
+    const temps = (points ?? []).filter((p) => p.now !== null);
+    $(".panel").hidden = temps.length < 2;
+    if (temps.length < 2) return;
+    const now = Date.now();
+    const start = now - DAY_MS;
+    const x = (at) => clamp((at - start) / DAY_MS, 0, 1) * 240;
+    const values = temps.map((p) => p.now);
+    let [lo, hi] = [Math.min(...values), Math.max(...values)];
+    const [coldest, hottest] = [lo, hi];
+    // El objetivo se dibuja solo si cae cerca; si no, aplastaría la curva.
+    const near = points.filter((p) => p.target !== null && p.on && p.target > lo - 4 && p.target < hi + 4);
+    if (near.length) [lo, hi] = [Math.min(lo, ...near.map((p) => p.target)), Math.max(hi, ...near.map((p) => p.target))];
+    const pad = Math.max(0, 3 - (hi - lo)) / 2;
+    const y = (t) => 6 + (1 - (t - lo + pad) / (hi - lo + 2 * pad)) * 70;
+    const end = (i) => points[i + 1]?.at ?? now;
+
+    let curve = "";
+    let target = "";
+    const runs = [];
+    let ran = 0;
+    let open = false;
+    points.forEach((p, i) => {
+      if (p.now !== null) curve += `${open ? "L" : "M"}${x(p.at).toFixed(1)} ${y(p.now).toFixed(1)}`;
+      open = p.now !== null;
+      if (near.includes(p)) {
+        const height = y(p.target).toFixed(1);
+        target += `${near.includes(points[i - 1]) ? `V${height}` : `M${x(p.at).toFixed(1)} ${height}`}H${x(end(i)).toFixed(1)}`;
+      }
+      if (p.tone) {
+        ran += end(i) - p.at;
+        const last = runs.at(-1);
+        if (last?.tone === p.tone && last.to === p.at) last.to = end(i);
+        else runs.push({ tone: p.tone, from: p.at, to: end(i) });
+      }
+    });
+    if (open) curve += `H${x(now)}`;
+    $(".curve").setAttribute("d", curve);
+    $(".target").setAttribute("d", target);
+    $(".key").hidden = !target;
+    $(".runs").innerHTML = runs.map((run) => `<rect class="${run.tone}" x="${x(run.from).toFixed(2)}" y="0" width="${Math.max(0.5, x(run.to) - x(run.from)).toFixed(2)}" height="100"/>`).join("");
+    const minutes = Math.round(ran / 60000);
+    $(".ran").textContent = minutes < 1 ? "No ha funcionado" : `Ha funcionado ${minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`}`;
+
+    const marks = [temps.find((p) => p.now === hottest), temps.findLast((p) => p.now === coldest)].filter((p, i, all) => all.findIndex((q) => q.now === p.now) === i);
+    $(".peaks").innerHTML = marks.map((p, i) => {
+      const left = (x(p.at) / 240) * 100;
+      return `<i style="left:${left}%;top:${y(p.now)}%"></i><span class="${i ? "low" : ""}" style="left:${clamp(left, 6, 94)}%;top:${y(p.now)}%">${this._degrees(p.now)}</span>`;
+    }).join("");
+    const hour = new Intl.DateTimeFormat("es-ES", { hour: "numeric", hourCycle: "h23", timeZone: this._hass.config?.time_zone });
+    $(".ticks").innerHTML = [24, 16, 8, 0].map((h) => `<span>${h ? `${Number.parseInt(hour.format(now - h * HOUR_MS), 10)} h` : "Ahora"}</span>`).join("");
+  }
+}
+
+if (!customElements.get("clima-card")) {
+  customElements.define("clima-card", ClimaCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "clima-card",
+    name: "Climatización",
+    description: "Calefacción y aire acondicionado: temperatura, objetivo, modos y las últimas 24 horas.",
+    documentationURL: "https://github.com/dcolet5/home-assistant-cards",
+  });
+  console.info(`clima-card ${VERSION}`);
 }
