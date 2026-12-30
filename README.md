@@ -2,6 +2,23 @@
 
 Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript, sin dependencias ni compilación.
 
+- [Piscina](#piscina): temperatura, pH, horas de depuradora y mandos.
+- [Energía solar](#energía-solar): placas, casa y red en directo, y cómo va el día.
+
+## Instalación
+
+### Instalación con HACS / Marketplace
+
+1. Abre el menú de los tres puntos → **Repositorios personalizados**.
+2. Añade `https://github.com/dcolet5/home-assistant-cards` con el tipo **Panel de control** (Dashboard).
+3. Descarga **Home Assistant Cards** y recarga el navegador.
+
+### Instalación manual
+
+1. Copia `dist/home-assistant-cards.js` en `/config/www/`.
+2. En **Ajustes → Paneles de control → Recursos**, añade `/local/home-assistant-cards.js` como **Módulo JavaScript**.
+3. Recarga el navegador.
+
 ## Piscina
 
 | En marcha | Todo encendido | Sobra sol | Con avisos |
@@ -20,18 +37,6 @@ Las capturas usan datos de ejemplo.
 - Si la temperatura lleva horas sin cambiar, la tarjeta lo dice en vez de darla por buena.
 - El motor pide un segundo toque para encenderse o apagarse.
 - Al tocar la temperatura, el pH o las horas se abre su historial.
-
-### Instalación con HACS / Marketplace
-
-1. Abre el menú de los tres puntos → **Repositorios personalizados**.
-2. Añade `https://github.com/dcolet5/home-assistant-cards` con el tipo **Panel de control** (Dashboard).
-3. Descarga **Home Assistant Cards** y recarga el navegador.
-
-### Instalación manual
-
-1. Copia `dist/home-assistant-cards.js` en `/config/www/`.
-2. En **Ajustes → Paneles de control → Recursos**, añade `/local/home-assistant-cards.js` como **Módulo JavaScript**.
-3. Recarga el navegador.
 
 ### Configuración
 
@@ -76,12 +81,65 @@ dose: sensor.piscina_ph_minus
 
 Hace falta al menos una de estas: `pump`, `temperature`, `ph` u `hours`. Lo que no configures no aparece.
 
+## Energía solar
+
+| Sobra sol | Sol y red | De noche |
+|---|---|---|
+| ![Tarjeta de energía con excedente solar](docs/energia-sobra.png) | ![Tarjeta de energía con sol y red a la vez](docs/energia-mixto.png) | ![Tarjeta de energía de noche](docs/energia-noche.png) |
+
+Las capturas usan datos de ejemplo.
+
+- Los puntos van de donde sale la energía a donde llega, más deprisa cuanta más pasa.
+- El anillo de la casa muestra qué parte del consumo cubre el sol (ámbar) y cuál la red (azul).
+- Curva del día de placas y casa, con las estadísticas de Home Assistant. Si no las hay, no aparece.
+- Una barra por panel. Avisa si uno no da datos o ha producido menos de la mitad que los demás.
+- Dinero compensado, pagado y balance, con la fecha desde la que cuentan.
+- Al tocar un dato se abre su historial.
+
+### Configuración
+
+```yaml
+type: custom:energia-card
+name: Energía
+solar: sensor.placas_potencia
+house: sensor.casa_potencia
+grid_import: sensor.red_compra_potencia
+grid_export: sensor.red_venta_potencia
+panels:
+  - sensor.panel_1_energia_hoy
+  - sensor.panel_2_energia_hoy
+yesterday: sensor.placas_energia_ayer
+week: sensor.placas_energia_semana
+earned: sensor.red_venta_compensacion
+paid: sensor.red_compra_coste
+devices:
+  - entity: sensor.piscina_motor_consumo
+    name: Piscina
+    icon: mdi:pool
+    switch: switch.piscina_motor
+```
+
+| Opción | Qué es |
+|---|---|
+| `solar` | Potencia de las placas. Es la única obligatoria |
+| `house` | Consumo de la casa |
+| `grid_import` / `grid_export` | Potencia comprada y enviada a la red. Si faltan, se deducen de `solar` y `house` |
+| `panels` | Energía de hoy de cada panel o microinversor. Su suma es lo producido hoy |
+| `today` | Energía producida hoy, si no usas `panels` o prefieres otro sensor |
+| `yesterday` / `week` | Energía de ayer y de la semana. Con sensores de Enphase llamados `…today_s_energy_production` se calculan solas |
+| `earned` / `paid` | Dinero compensado y pagado, en euros |
+| `fossil` | Porcentaje fósil de la red, por ejemplo de Electricity Maps |
+| `devices` | Aparatos con su consumo: `entity`, `name`, `icon` y `switch`. Con `switch`, el aparato solo sale si está encendido. Se añade en YAML |
+
+Acepta sensores en W o kW y en Wh o kWh.
+
 ## Pruebas
 
 Con [Playwright](https://playwright.dev) instalado:
 
 ```bash
 node test/piscina-card.test.cjs
+node test/energia-card.test.cjs
 ```
 
 ## Licencia
