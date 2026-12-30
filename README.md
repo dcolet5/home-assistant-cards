@@ -10,6 +10,7 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 - [Luces](#luces): todas por zonas, con intensidad y un botón para apagarlas.
 - [Día a día](#día-a-día): qué basura toca, la lista de la compra y quién está en casa.
 - [Alarma](#alarma): si está puesta, activarla y desactivarla, puertas y sensores, y las últimas 24 horas.
+- [Salud de la casa](#salud-de-la-casa): aparatos sin conexión, sensores parados, pilas bajas y actualizaciones.
 
 ## Instalación
 
@@ -382,6 +383,48 @@ events:
 
 La tarjeta enseña y maneja una alarma que ya tengas. No vigila por su cuenta.
 
+## Salud de la casa
+
+| Con averías | Sensores parados | Todo bien |
+|---|---|---|
+| ![Tarjeta de salud con ocho cosas que mirar](docs/salud-averias.png) | ![Tarjeta de salud con dos sensores parados](docs/salud-parados.png) | ![Tarjeta de salud con todo en orden](docs/salud-bien.png) |
+
+Las capturas usan datos de ejemplo.
+
+- **Caídos:** aparatos sin conexión, agrupados por servicio. Si han caído todos los de un servicio, lo dice: suele ser la cuenta o la red.
+- **Parados:** sensores que siguen conectados pero dan siempre el mismo dato.
+- **Pilas:** las que están bajas.
+- **Rutinas:** automatizaciones y scripts que no cargan. Solo sale si hay alguno.
+- **Actualizar:** versiones nuevas. No cuentan como avería.
+
+Un toque en cada cuadro enseña su lista. No hace falta configurar nada, salvo los sensores que quieras vigilar por si se paran.
+
+### Configuración
+
+```yaml
+type: custom:salud-card
+name: Salud de la casa
+watch:
+  - entity: sensor.piscina_temperatura
+    name: Temperatura piscina
+    hours: 24
+ignore:
+  - media_player.televisor
+ignore_integrations:
+  - cast
+```
+
+| Opción | Por defecto | Qué es |
+|---|---|---|
+| `watch` | | Sensores que deberían cambiar. `hours` son las horas sin cambiar para avisar, de 1 a 240 (24 si no se pone) |
+| `battery` | `20` | Avisar con la pila en este tanto por ciento o menos |
+| `phones` | `false` | Contar también la batería de los móviles |
+| `updates` | `true` | Mostrar las actualizaciones |
+| `ignore` | | Entidades que no se cuentan, con el resto de su aparato |
+| `ignore_integrations` | | Servicios que no se cuentan, como `cast` o `tuya` |
+
+Un aparato cuenta como caído cuando le falta el 80 % de sus datos o más.
+
 ## Pruebas
 
 Con [Playwright](https://playwright.dev) instalado:
@@ -395,6 +438,7 @@ node test/clima-card.test.cjs
 node test/luces-card.test.cjs
 node test/dia-card.test.cjs
 node test/alarma-card.test.cjs
+node test/salud-card.test.cjs
 ```
 
 ## Licencia

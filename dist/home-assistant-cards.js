@@ -1,7 +1,7 @@
-/* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card y alarma-card
+/* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card y salud-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "11.0.0";
+const VERSION = "12.0.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -3821,4 +3821,371 @@ if (!customElements.get("alarma-card")) {
     documentationURL: "https://github.com/dcolet5/home-assistant-cards",
   });
   console.info(`alarma-card ${VERSION}`);
+}
+
+/* ----------------------------------------------------------------- salud-card */
+
+const HEALTH_EVERY_MS = 5000;
+const HEALTH_HISTORY_MS = 30 * 60000;
+const HEALTH_SHOWN = 5;
+const HEALTH_DOWN_SHARE = 0.8;
+const HEALTH_SKIP = ["update", "button", "scene", "event", "automation", "script", "tts", "stt", "conversation", "person", "zone", "notify"];
+const HEALTH_ICONS = {
+  offline: '<path d="M4 4l16 16M8.500 15.500a5 5 0 0 1 6-.700M5.500 12.300a9.500 9.500 0 0 1 4.500-2.500M14.500 9.900a9.500 9.500 0 0 1 4 2.400M2.800 9A13.500 13.500 0 0 1 7 6.300M11 5.300A13.500 13.500 0 0 1 21.200 9M12 18.500v.1"/>',
+  battery: '<rect x="3.500" y="8" width="15" height="8.500" rx="2"/><path d="M21 11v2.500M6.500 11v2.500"/>',
+  frozen: '<circle cx="12" cy="12" r="8.500"/><path d="M10 9v6M14 9v6"/>',
+  broken: '<path d="M12 4.500 21 19.500H3zM12 10.500v4M12 17v.1"/>',
+  update: '<path d="M12 4v11M7.500 10.800 12 15.300l4.500-4.500M5 19.500h14"/>',
+};
+const HEALTH_LABELS = { offline: "Caídos", frozen: "Parados", battery: "Pilas", broken: "Rutinas", update: "Actualizar" };
+const HEALTH_NAMES = {
+  tuya: "Tuya", sonoff: "Sonoff", securitas: "Securitas Direct", esphome: "ESPHome", cast: "Google Cast", webostv: "LG webOS", xiaomi_miot: "Xiaomi Miot", nut: "SAI (NUT)", scrape: "Datos de páginas web",
+  template: "Cálculos (plantillas)", group: "Grupos", mqtt: "MQTT", zha: "Zigbee (ZHA)", hue: "Philips Hue", mobile_app: "Móviles", counter: "Contadores", history_stats: "Estadísticas", sonos: "Sonos",
+};
+
+const HEALTH_STYLE = `
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+    --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --ok: #34d399; --warn: #fbbf24; --blue: #38bdf8; }
+  ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  svg { display: block; }
+  .root { height: 100%; box-sizing: border-box; align-content: start; padding: 16px; border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14;
+    background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; --tone: var(--ok); }
+  .root.warn { --tone: var(--warn); }
+  .head { display: grid; grid-template-columns: minmax(0, 1fr) 116px; align-items: center; gap: 12px; }
+  .head small, .head b, .head span { display: block; }
+  .head small, .head span { font-size: 13px; color: var(--muted); }
+  .head b { font-size: 21px; line-height: 1.200; }
+  .beat { width: 100%; height: 46px; overflow: visible; }
+  .beat path { fill: none; stroke: var(--tone); stroke-width: 2.500; stroke-linecap: round; stroke-linejoin: round; }
+  .beat .base { opacity: .22; }
+  .beat .run { stroke-dasharray: 46 260; animation: beat 2.800s linear infinite; }
+  @keyframes beat { from { stroke-dashoffset: 46; } to { stroke-dashoffset: -260; } }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 7px; }
+  .tile { display: grid; justify-items: center; gap: 3px; min-width: 0; padding: 10px 2px; border-radius: 14px; background: var(--panel); color: var(--muted); font-size: 12px; text-align: center; transition: background .25s; }
+  .tile svg { width: 20px; height: 20px; }
+  .tile b { font-size: 21px; line-height: 1.100; color: #cbd5e1; font-variant-numeric: tabular-nums; }
+  .tile.some svg, .tile.some b { color: var(--warn); }
+  .tile.update.some svg, .tile.update.some b { color: var(--blue); }
+  .tile[aria-pressed="true"] { background: #ffffff24; color: #f1f5f9; box-shadow: inset 0 0 0 1px #ffffff2e; }
+
+  .list { padding: 4px 13px; border-radius: 15px; background: var(--panel); }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 10px; width: 100%; padding: 9px 0; }
+  .line + .line { border-top: 1px solid #ffffff12; }
+  .row b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row span { font-size: 13px; color: var(--muted); }
+  .row .strong { font-weight: 600; color: var(--warn); }
+  .row em { grid-column: 1 / -1; font-style: normal; font-size: 13px; color: var(--muted); }
+  .inner { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 11px; }
+  .inner button { max-width: 100%; box-sizing: border-box; padding: 5px 11px; border-radius: 99px; background: #ffffff17; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .more { padding: 9px 0; width: 100%; font-size: 13px; font-weight: 600; color: var(--blue); border-top: 1px solid #ffffff12; }
+  .fine { padding: 12px 0; color: var(--muted); }
+  [hidden] { display: none !important; }
+  @container (max-width: 335px) { .root { padding: 14px; } .head { grid-template-columns: minmax(0, 1fr) 80px; } .head b { font-size: 18px; } }
+  @media (prefers-reduced-motion: reduce) { .beat .run { animation: none; stroke-dasharray: none; } }
+`;
+const HEALTH_BEAT = "M2 26H34l5-8 6 8h8l5 6 8-26 8 34 6-14h6l5-7 6 7h17";
+
+const HEALTH_TEMPLATE = `
+  <style>${HEALTH_STYLE}</style>
+  <ha-card>
+    <div class="root">
+      <div class="head"><div><small></small><b></b><span></span></div>
+        <svg class="beat" viewBox="0 0 116 46" aria-hidden="true"><path class="base" d="${HEALTH_BEAT}"/><path class="run" d="${HEALTH_BEAT}"/></svg></div>
+      <div class="tiles"></div>
+      <div class="list"></div>
+    </div>
+  </ha-card>
+`;
+
+class SaludCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = HEALTH_TEMPLATE;
+    this._open = new Set();
+    this._frozen = null;
+    this.shadowRoot.querySelector(".tiles").addEventListener("click", (ev) => {
+      const kind = ev.target.closest("button")?.dataset.kind;
+      if (!kind) return;
+      this._chosen = kind;
+      this._all = false;
+      this._render();
+    });
+    this.shadowRoot.querySelector(".list").addEventListener("click", (ev) => {
+      const button = ev.target.closest("button");
+      if (!button) return;
+      if (button.classList.contains("more")) this._all = !this._all;
+      else if (button.dataset.group) this._open.has(button.dataset.group) ? this._open.delete(button.dataset.group) : this._open.add(button.dataset.group);
+      else {
+        this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: button.dataset.entity } }));
+        return;
+      }
+      this._render();
+    });
+  }
+
+  setConfig(config) {
+    const watch = (config?.watch ?? []).map((w) => (typeof w === "string" ? { entity: w } : w)).map((w) => ({ ...w, hours: Number(w?.hours ?? 24) }));
+    if (watch.some((w) => !String(w.entity ?? "").includes("."))) throw new Error("Cada elemento de watch necesita entity");
+    if (watch.some((w) => !(w.hours > 0 && w.hours <= 240))) throw new Error("hours tiene que estar entre 1 y 240");
+    const low = Number(config?.battery ?? 20);
+    if (!Number.isFinite(low)) throw new Error("battery tiene que ser un número");
+    const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
+    this._config = { name: "Salud de la casa", phones: false, updates: true, ...config, watch, battery: low, ignore: list(config?.ignore), ignore_integrations: list(config?.ignore_integrations) };
+    this._frozen = null;
+    this._watchAt = 0;
+    this._update(true);
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._update();
+  }
+
+  connectedCallback() {
+    this._timer = setInterval(() => this._update(true), 60000);
+    this._update(true);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    clearTimeout(this._later);
+    this._later = null;
+  }
+
+  getCardSize() { return 6; }
+  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+  static getStubConfig() { return {}; }
+
+  static getConfigForm() {
+    const labels = {
+      name: "Nombre", battery: "Avisar con la pila por debajo de (%)", watch: "Sensores que deberían cambiar", ignore: "No contar estos aparatos",
+      ignore_integrations: "No contar estos servicios (por ejemplo: cast)", phones: "Contar también la batería de los móviles", updates: "Mostrar las actualizaciones",
+    };
+    return {
+      schema: [
+        { name: "name", selector: { text: {} } },
+        { name: "watch", selector: { object: { multiple: true, label_field: "name", description_field: "entity", fields: {
+          entity: { label: "Sensor", required: true, selector: { entity: {} } }, name: { label: "Nombre", selector: { text: {} } },
+          hours: { label: "Horas sin cambiar para avisar (24)", selector: { number: { min: 1, max: 240, mode: "box" } } },
+        } } } },
+        { name: "battery", selector: { number: { min: 0, max: 100, step: 1, mode: "box" } } },
+        { name: "ignore", selector: { entity: { multiple: true } } },
+        { name: "ignore_integrations", selector: { text: { multiple: true } } },
+        { name: "phones", selector: { boolean: {} } }, { name: "updates", selector: { boolean: {} } },
+      ],
+      computeLabel: (field) => labels[field.name] ?? field.name,
+    };
+  }
+
+  /* ---- análisis ---- */
+
+  // Home Assistant avisa de cada cambio de la casa: basta con repasarla cada pocos segundos.
+  _update(now) {
+    if (!this._config || !this._hass) return;
+    const wait = HEALTH_EVERY_MS - (Date.now() - (this._doneAt || 0));
+    if (!now && this._found && wait > 0) {
+      if (this.isConnected) this._later ??= setTimeout(() => { this._later = null; this._update(true); }, wait);
+      return;
+    }
+    this._doneAt = Date.now();
+    this._found = this._analyse();
+    this._loadWatch();
+    this._render();
+  }
+
+  _nameOf(id) { return this._hass.states[id]?.attributes?.friendly_name?.trim() || id.split(".")[1].replace(/_/g, " "); }
+
+  _deviceName(id) {
+    const device = this._hass.devices?.[id];
+    return (device?.name_by_user || device?.name || "").trim();
+  }
+
+  _service(platform) {
+    if (!platform) return "Otros";
+    if (HEALTH_NAMES[platform]) return HEALTH_NAMES[platform];
+    const text = platform.replace(/_/g, " ");
+    return text[0].toUpperCase() + text.slice(1);
+  }
+
+  _analyse() {
+    const { states } = this._hass;
+    const registry = this._hass.entities ?? {};
+    const ignored = new Set(this._config.ignore);
+    for (const id of this._config.ignore) if (registry[id]?.device_id) ignored.add(registry[id].device_id);
+    const skip = (id) => ignored.has(id) || ignored.has(registry[id]?.device_id) || this._config.ignore_integrations.includes(registry[id]?.platform) || registry[id]?.hidden;
+
+    const things = new Map();
+    const battery = [];
+    const broken = [];
+    const update = [];
+    for (const [id, { state, attributes = {} }] of Object.entries(states)) {
+      if (skip(id)) continue;
+      const domain = id.split(".")[0];
+      const entry = registry[id];
+      if (domain === "update") {
+        if (state === "on" && this._config.updates) update.push({ entity: id, name: attributes.title || this._nameOf(id), text: attributes.latest_version ? String(attributes.latest_version) : "" });
+        continue;
+      }
+      if (["automation", "script"].includes(domain) && state === "unavailable") broken.push({ entity: id, name: this._nameOf(id), text: "No carga" });
+      if (attributes.device_class === "battery" && (this._config.phones || entry?.platform !== "mobile_app")) {
+        const level = domain === "sensor" && state !== "" ? Number(state) : NaN;
+        const name = this._deviceName(entry?.device_id) || this._nameOf(id);
+        if (level <= this._config.battery) battery.push({ entity: id, name, text: `${Math.round(level)} %`, level });
+        else if (domain === "binary_sensor" && state === "on") battery.push({ entity: id, name, text: "Baja", level: 0 });
+      }
+      if (HEALTH_SKIP.includes(domain)) continue;
+      const key = entry?.device_id ?? id;
+      const thing = things.get(key) ?? { entity: id, name: this._deviceName(entry?.device_id) || this._nameOf(id), platform: entry?.platform ?? "", total: 0, down: 0 };
+      thing.total++;
+      if (state === "unavailable") {
+        if (!thing.down) thing.entity = id;
+        thing.down++;
+      }
+      things.set(key, thing);
+    }
+
+    const groups = new Map();
+    for (const thing of things.values()) {
+      const group = groups.get(thing.platform) ?? { key: thing.platform || "-", name: this._service(thing.platform), total: 0, items: [] };
+      group.total++;
+      if (thing.down / thing.total >= HEALTH_DOWN_SHARE) group.items.push(thing);
+      groups.set(thing.platform, group);
+    }
+    const offline = [...groups.values()].filter((g) => g.items.length).sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
+    for (const group of offline) group.items.sort((a, b) => a.name.localeCompare(b.name));
+    battery.sort((a, b) => a.level - b.level);
+    return { offline, battery, broken, update, devices: offline.reduce((n, g) => n + g.items.length, 0), total: things.size };
+  }
+
+  async _loadWatch() {
+    const { watch } = this._config;
+    if (!watch.length || !this.isConnected || !this._hass.callWS || this._loading || Date.now() - (this._watchAt || 0) < HEALTH_HISTORY_MS) return;
+    this._watchAt = Date.now();
+    this._loading = true;
+    const config = this._config;
+    const now = Date.now();
+    const hours = Math.max(...watch.map((w) => w.hours));
+    try {
+      const history = await this._hass.callWS({
+        type: "history/history_during_period", start_time: new Date(now - hours * HOUR_MS).toISOString(), entity_ids: [...new Set(watch.map((w) => w.entity))],
+        minimal_response: true, no_attributes: true, significant_changes_only: false,
+      });
+      if (config === this._config) this._frozen = watch.map((w) => this._stuck(w, history?.[w.entity] ?? [], now, hours)).filter(Boolean);
+    } catch {
+      this._watchAt = now - HEALTH_HISTORY_MS + 60000;
+    }
+    this._loading = false;
+    this._render();
+  }
+
+  // Un corte y vuelta con el mismo dato no cuenta como cambio.
+  _stuck(watch, rows, now, hours) {
+    const known = rows.filter((r) => !["unavailable", "unknown", ""].includes(r.s));
+    const state = this._hass.states[watch.entity]?.state;
+    if (!known.length || ["unavailable", "unknown", undefined].includes(state)) return null;
+    let since = known[0];
+    for (const row of known) if (row.s !== since.s) since = row;
+    if (state !== since.s) return null;
+    const spent = (now - (since.lc ?? since.lu) * 1000) / HOUR_MS;
+    if (spent < watch.hours - 0.1) return null;
+    const whole = since === known[0];
+    const time = Math.max(1, Math.floor(whole ? Math.min(spent, hours) + 0.1 : spent));
+    return { entity: watch.entity, name: watch.name || this._nameOf(watch.entity), text: `${whole ? "Más de " : ""}${time < 48 ? `${time} h` : `${Math.floor(time / 24)} días`}` };
+  }
+
+  /* ---- pintado ---- */
+
+  _make(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
+  _render() {
+    if (!this._found) return;
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    const found = this._found;
+    const frozen = this._frozen ?? [];
+    const lists = { offline: found.offline, frozen, battery: found.battery, broken: found.broken, update: found.update };
+    const counts = { ...Object.fromEntries(Object.entries(lists).map(([kind, list]) => [kind, list.length])), offline: found.devices };
+    const issues = found.offline.length + frozen.length + found.battery.length + found.broken.length;
+
+    const kinds = ["offline", ...(this._config.watch.length ? ["frozen"] : []), "battery", ...(counts.broken ? ["broken"] : []), ...(this._config.updates ? ["update"] : [])];
+    const kind = kinds.includes(this._chosen) ? this._chosen : kinds.find((k) => counts[k]) ?? "offline";
+    const signature = JSON.stringify([this._config.name, lists, found.total, kind, this._all, [...this._open], kinds]);
+    if (signature === this._drawn) return;
+    this._drawn = signature;
+
+    $(".root").classList.toggle("warn", issues > 0);
+    $(".head small").textContent = this._config.name;
+    $(".head b").textContent = !issues ? "Todo en orden" : issues === 1 ? "1 cosa que mirar" : `${issues} cosas que mirar`;
+    $(".head span").textContent = `${formatNumber(this._hass, found.total - found.devices, 0)} de ${formatNumber(this._hass, found.total, 0)} aparatos responden`;
+
+    $(".tiles").replaceChildren(...kinds.map((k) => {
+      const el = this._make("button", `tile ${k}${counts[k] ? " some" : ""}`);
+      el.dataset.kind = k;
+      el.setAttribute("aria-pressed", String(k === kind));
+      el.innerHTML = plainIcon(HEALTH_ICONS[k]);
+      el.append(this._make("b", "", String(counts[k])), this._make("span", "", HEALTH_LABELS[k]));
+      return el;
+    }));
+
+    const list = lists[kind];
+    const shown = this._all ? list : list.slice(0, HEALTH_SHOWN);
+    const rows = shown.map((item) => (kind === "offline" ? this._groupRow(item) : this._row(item, kind)));
+    if (!list.length) rows.push(this._make("div", "fine", { offline: "Todo conectado", frozen: this._frozen ? "Todos los sensores se mueven" : "Mirando el historial…", battery: "Ninguna pila baja", update: "Todo al día" }[kind] ?? ""));
+    if (list.length > HEALTH_SHOWN) rows.push(this._make("button", "more", this._all ? "Ver menos" : `Ver ${list.length - HEALTH_SHOWN} más`));
+    $(".list").replaceChildren(...rows);
+  }
+
+  _row(item, kind) {
+    const line = this._make("div", "line");
+    const el = this._make("button", "row");
+    el.dataset.entity = item.entity;
+    el.append(this._make("b", "", item.name), this._make("span", kind === "update" ? "" : "strong", item.text));
+    line.append(el);
+    return line;
+  }
+
+  _groupRow(group) {
+    const line = this._make("div", "line");
+    const el = this._make("button", "row");
+    const only = group.items.length === 1;
+    const all = !only && group.items.length === group.total && group.key !== "-" && !["template", "group"].includes(group.key);
+    if (only) el.dataset.entity = group.items[0].entity;
+    else {
+      el.dataset.group = group.key;
+      el.setAttribute("aria-expanded", String(this._open.has(group.key)));
+    }
+    el.append(this._make("b", "", only ? group.items[0].name : group.name), this._make("span", only ? "" : "strong", only ? group.name : `${group.items.length} ${this._open.has(group.key) ? "▴" : "▾"}`));
+    if (all) el.append(this._make("em", "", "Han caído todos: mira la cuenta o la red"));
+    line.append(el);
+    if (!only && this._open.has(group.key)) {
+      const inner = this._make("div", "inner");
+      inner.append(...group.items.map((item) => {
+        const chip = this._make("button", "", item.name);
+        chip.dataset.entity = item.entity;
+        return chip;
+      }));
+      line.append(inner);
+    }
+    return line;
+  }
+}
+
+if (!customElements.get("salud-card")) {
+  customElements.define("salud-card", SaludCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "salud-card",
+    name: "Salud de la casa",
+    description: "Aparatos sin conexión, sensores parados, pilas bajas y actualizaciones pendientes.",
+    documentationURL: "https://github.com/dcolet5/home-assistant-cards",
+  });
+  console.info(`salud-card ${VERSION}`);
 }
