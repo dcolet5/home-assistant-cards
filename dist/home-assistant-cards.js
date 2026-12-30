@@ -1,7 +1,7 @@
-/* home-assistant-cards · piscina-card y energia-card
+/* home-assistant-cards · piscina-card, energia-card y tiempo-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "5.0.0";
+const VERSION = "6.0.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -17,6 +17,12 @@ const DEFAULTS = {
 const PH_LOW = 6.4;
 const PH_HIGH = 8.4;
 const CONFIRM_MS = 4000;
+// Número con el formato del idioma de Home Assistant.
+function formatNumber(hass, value, digits, fixed = false) {
+  const lang = hass.locale?.language || hass.language || "es";
+  return new Intl.NumberFormat(lang, { maximumFractionDigits: digits, minimumFractionDigits: fixed ? digits : 0 }).format(value);
+}
+
 // Minutos desde medianoche en la zona horaria de Home Assistant.
 function minutesNow(hass) {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -317,10 +323,7 @@ class PiscinaCard extends HTMLElement {
     return state === "on" || state === "cleaning";
   }
 
-  _format(value, digits) {
-    const lang = this._hass.locale?.language || this._hass.language || "es";
-    return new Intl.NumberFormat(lang, { maximumFractionDigits: digits }).format(value);
-  }
+  _format(value, digits) { return formatNumber(this._hass, value, digits); }
 
   _age(ms) {
     const hours = Math.floor(ms / 3600000);
@@ -783,10 +786,7 @@ class EnergiaCard extends HTMLElement {
     return Number(raw) * scale;
   }
 
-  _format(value, digits, fixed = false) {
-    const lang = this._hass.locale?.language || this._hass.language || "es";
-    return new Intl.NumberFormat(lang, { maximumFractionDigits: digits, minimumFractionDigits: fixed ? digits : 0 }).format(value);
-  }
+  _format(value, digits, fixed = false) { return formatNumber(this._hass, value, digits, fixed); }
 
   _watts(w) {
     if (w === null) return "—";
@@ -1060,4 +1060,497 @@ if (!customElements.get("energia-card")) {
     documentationURL: "https://github.com/dcolet5/home-assistant-cards",
   });
   console.info(`energia-card ${VERSION}`);
+}
+
+/* ---------------------------------------------------------------- tiempo-card */
+
+const HOUR_MS = 3600000;
+const CONDITIONS = {
+  "clear-night": ["Despejado", "moon"], sunny: ["Soleado", "sun"], partlycloudy: ["Nubes y claros", "sun cloud"],
+  cloudy: ["Nublado", "cloud"], fog: ["Niebla", "cloud fog"], rainy: ["Lluvia", "cloud rain"], pouring: ["Lluvia fuerte", "cloud rain more"],
+  lightning: ["Tormenta", "cloud bolt"], "lightning-rainy": ["Tormenta con lluvia", "cloud bolt rain"], snowy: ["Nieve", "cloud snow"],
+  "snowy-rainy": ["Aguanieve", "cloud rain snow"], hail: ["Granizo", "cloud snow"], windy: ["Viento", "wind"],
+  "windy-variant": ["Viento y nubes", "cloud wind"], exceptional: ["Tiempo extremo", "alert"],
+};
+const SKY = {
+  sun: '<g class="i-sun"><circle cx="12" cy="12" r="4.200"/><path d="M12 3.500v2M12 18.500v2M3.500 12h2M18.500 12h2M6 6l1.400 1.400M16.600 16.600 18 18M18 6l-1.400 1.400M7.400 16.600 6 18"/></g>',
+  smallsun: '<g class="i-sun"><path d="M5.300 11.200a4 4 0 1 1 7.300-3.300M8.500 2v1.300M2.600 8.400h1.300M4.300 4.200l.9.9M12.700 4.200l-.9.9"/></g>',
+  moon: '<path class="i-moon" d="M19.500 14.200A8 8 0 1 1 9.800 4.500a6.500 6.500 0 0 0 9.700 9.700z"/>',
+  cloud: '<path class="i-cloud" d="M7.500 17.500a3.800 3.800 0 0 1-.3-7.600 5.300 5.300 0 0 1 10.200 1.200 3.250 3.250 0 0 1-.4 6.400z"/>',
+  fog: '<path class="i-fog" d="M5 20.300h9M16.500 20.300H19"/>',
+  rain: '<path class="i-rain" d="M9 19.800 8.200 22M13 19.800l-.8 2.200M17 19.800l-.8 2.200"/>',
+  snow: '<path class="i-snow" d="M8.500 20.800h.01M12.500 21.800h.01M16.500 20.800h.01"/>',
+  bolt: '<path class="i-bolt" d="m13 12.500-2.500 4h3L11.300 21"/>',
+  wind: '<path class="i-wind" d="M3 9h11a2.500 2.500 0 1 0-2.400-3.200M3 13h15a2.500 2.500 0 1 1-2.400 3.200M3 17h8"/>',
+  alert: '<path class="i-bolt" d="M12 4 3 19.500h18zM12 10v4.500M12 17v.01"/>',
+};
+const skyIcon = (condition) => {
+  const parts = (CONDITIONS[condition]?.[1] ?? "cloud").split(" ");
+  const body = parts.map((part) => SKY[part === "sun" && parts.length > 1 ? "smallsun" : part] ?? "").join("");
+  return `<svg viewBox="0 0 24 24" fill="none" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+};
+
+// Color de una temperatura: azul con frío, ámbar con calor.
+const HEAT = [[0, [96, 165, 250]], [12, [125, 211, 252]], [20, [253, 230, 138]], [27, [251, 191, 36]], [36, [251, 146, 60]]];
+const heat = (t) => {
+  const i = clamp(HEAT.findIndex(([limit]) => t <= limit), -1, HEAT.length - 1);
+  if (i === 0) return `rgb(${HEAT[0][1]})`;
+  if (i < 0) return `rgb(${HEAT.at(-1)[1]})`;
+  const [[t0, c0], [t1, c1]] = [HEAT[i - 1], HEAT[i]];
+  return `rgb(${c0.map((v, k) => Math.round(v + ((c1[k] - v) * (t - t0)) / (t1 - t0)))})`;
+};
+
+const WINDS = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"];
+
+const WEATHER_STYLE = `
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+    --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --sun: #fbbf24; --blue: #38bdf8; --warn: #fb923c; }
+  ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 14px; }
+  svg { display: block; }
+  .root { position: relative; overflow: hidden; height: 100%; box-sizing: border-box; align-content: start; padding: 16px;
+    border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14; background: var(--bg);
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+  .i-sun, .i-bolt { stroke: var(--sun); } .i-moon { stroke: #fde68a; } .i-cloud { stroke: #cbd5e1; }
+  .i-rain { stroke: var(--blue); } .i-snow { stroke: #e0f2fe; stroke-width: 2.600; } .i-fog, .i-wind { stroke: #94a3b8; }
+
+  .hero { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .now { flex: 1; min-width: 0; }
+  .name { font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .temp { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .temp svg { flex: none; width: 52px; height: 52px; }
+  .temp b { font-size: 46px; line-height: 1; font-weight: 700; letter-spacing: -.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .cond { margin-top: 8px; font-size: 16px; font-weight: 600; }
+  .range { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .temp .i-sun { transform-origin: 12px 12px; animation: turn 40s linear infinite; }
+  .temp .i-cloud ~ .i-sun, .temp .i-sun:has(~ .i-cloud) { animation: none; }
+  .temp .i-cloud, .temp .i-fog { animation: drift 7s ease-in-out infinite alternate; }
+  .temp .i-rain { animation: fall 1.200s linear infinite; }
+  .temp .i-bolt { animation: flash 4s linear infinite; }
+  @keyframes turn { to { transform: rotate(360deg); } }
+  @keyframes drift { from { transform: translateX(-.6px); } to { transform: translateX(.9px); } }
+  @keyframes fall { from { transform: translate(.5px, -1.500px); opacity: 0; } 40% { opacity: 1; } to { transform: translate(-.4px, 1px); opacity: 0; } }
+  @keyframes flash { 0%, 88%, 94% { opacity: 1; } 91%, 97% { opacity: .25; } }
+
+  .compass { position: relative; flex: none; width: 138px; height: 138px; }
+  .compass > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .rose { fill: #ffffff08; stroke: #ffffff1c; stroke-width: 1.500; }
+  .marks { fill: none; stroke: #ffffff4d; stroke-width: 5; }
+  .compass text { fill: var(--muted); font-size: 11px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+  .compass text.north { fill: #f1f5f9; }
+  .vane { transform-origin: 70px 70px; transition: transform 1s ease-out; }
+  .vane .tip { fill: var(--blue); filter: drop-shadow(0 0 4px #38bdf8b3); }
+  .breeze path { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 14 26; opacity: .4; animation: blow 3s linear infinite; }
+  .breeze.mid path { animation-duration: 1.700s; } .breeze.high path { animation-duration: .8s; opacity: .7; }
+  @keyframes blow { to { stroke-dashoffset: -80; } }
+  .speed { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; text-align: center; }
+  .speed b { font-size: 24px; line-height: 1.100; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .speed small { font-size: 12px; color: var(--muted); }
+
+  .notice { padding: 9px 13px; border-radius: 12px; font-weight: 600; color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+
+  .facts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+  .facts button { padding: 10px 4px; border-radius: 14px; background: var(--panel); text-align: center; }
+  .facts small { display: block; font-size: 12px; color: var(--muted); }
+  .facts b { display: block; margin: 1px 0; font-size: 17px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  .facts b span { font-size: 12px; font-weight: 600; }
+
+  .panel { padding: 12px 13px; border-radius: 14px; background: var(--panel); min-width: 0; }
+  .line { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .label { font-size: 13px; color: var(--muted); }
+  .rainy { font-size: 13px; font-weight: 600; text-align: right; }
+  .rainy.wet { color: var(--blue); }
+  .chart { position: relative; height: 92px; margin-top: 24px; }
+  .chart svg { width: 100%; height: 100%; overflow: visible; }
+  .chart .curve { fill: none; stroke: url(#tiempo-heat); stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+  .chart .fill { fill: url(#tiempo-heat); opacity: .13; }
+  .chart rect { fill: var(--blue); opacity: .75; }
+  .peaks span { position: absolute; transform: translate(-50%, -100%); margin-top: -7px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+  .peaks i { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px #1b2a3f; }
+  .ticks { position: relative; height: 15px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+  .ticks span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
+  .ticks span:first-child { transform: none; }
+  .ticks span:last-child { transform: translateX(-100%); }
+
+  .days { display: grid; gap: 7px; }
+  .day { display: grid; grid-template-columns: 38px 26px 50px 30px minmax(0, 1fr) 30px; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+  .day svg { width: 26px; height: 26px; }
+  .day .when { font-weight: 600; text-transform: capitalize; }
+  .day .mm { font-size: 12px; color: var(--blue); white-space: nowrap; }
+  .day .lo { color: var(--muted); text-align: right; } .day .hi { font-weight: 700; text-align: right; }
+  .bar { position: relative; height: 6px; border-radius: 3px; background: #ffffff14; }
+  .bar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+  [hidden] { display: none !important; }
+
+  @container (max-width: 335px) {
+    .root { padding: 14px; }
+    .temp { gap: 4px; }
+    .temp svg { width: 32px; height: 32px; }
+    .temp b { font-size: 28px; }
+    .cond { font-size: 14px; }
+    .day .mm { font-size: 11px; }
+    .compass { width: 112px; height: 112px; }
+    .speed b { font-size: 20px; }
+    .facts { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .day { grid-template-columns: 34px 24px 48px 26px minmax(0, 1fr) 26px; gap: 4px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .temp svg *, .breeze path { animation: none !important; }
+    .vane { transition: none; }
+  }
+`;
+
+const WEATHER_TEMPLATE = () => `
+  <style>${WEATHER_STYLE}</style>
+  <ha-card>
+    <div class="root">
+      <div class="hero">
+        <button class="now">
+          <div class="name"></div>
+          <div class="temp"><span class="icon"></span><b></b></div>
+          <div class="cond"></div>
+          <div class="range"></div>
+        </button>
+        <button class="compass">
+          <svg viewBox="0 0 140 140" aria-hidden="true">
+            <defs><clipPath id="tiempo-rose"><path clip-rule="evenodd" d="M20 70a50 50 0 1 0 100 0a50 50 0 1 0-100 0zM36 70a34 34 0 1 0 68 0a34 34 0 1 0-68 0z"/></clipPath></defs>
+            <circle class="rose" cx="70" cy="70" r="67"/>
+            <circle class="marks" cx="70" cy="70" r="63" pathLength="360" stroke-dasharray="0 29.500 1 29 1 29.500"/>
+            <text class="north" x="70" y="13">N</text><text x="127" y="70">E</text><text x="70" y="127">S</text><text x="13" y="70">O</text>
+            <g clip-path="url(#tiempo-rose)"><g class="vane breeze"><path d="M30 10V130"/><path d="M42 -6V134"/><path d="M98 4V136"/><path d="M110 -2V130"/></g></g>
+            <g class="vane arrow"><path class="tip" d="M70 37 61 20q9 5 18 0z"/></g>
+          </svg>
+          <div class="speed"><b></b><small class="unit"></small><small class="from"></small></div>
+        </button>
+      </div>
+      <div class="notice" hidden></div>
+      <div class="facts">
+        <button class="gust"><small>Racha máx.</small><b></b><small>hoy</small></button>
+        <button class="hum"><small>Humedad</small><b></b><small class="note"></small></button>
+        <button class="pres"><small>Presión</small><b></b><small class="note"></small></button>
+        <button class="rain"><small>Lluvia</small><b></b><small>hoy</small></button>
+      </div>
+      <div class="panel hourly" hidden>
+        <div class="line"><span class="label"></span><span class="rainy"></span></div>
+        <div class="chart">
+          <svg viewBox="0 0 240 100" preserveAspectRatio="none" aria-hidden="true">
+            <defs><linearGradient id="tiempo-heat" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="100"></linearGradient></defs>
+            <g class="bars"></g><path class="fill"/><path class="curve"/>
+          </svg>
+          <div class="peaks"></div>
+        </div>
+        <div class="ticks"></div>
+      </div>
+      <div class="panel days" hidden></div>
+    </div>
+  </ha-card>
+`;
+
+const WEATHER_SENSORS = ["temperature", "temperature_min", "temperature_max", "humidity", "pressure", "wind_speed", "wind_bearing", "wind_gust", "rain"];
+
+class TiempoCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = WEATHER_TEMPLATE();
+    this._forecasts = {};
+    this.shadowRoot.addEventListener("click", (ev) => {
+      const entityId = ev.target.closest?.("button")?.dataset.entity;
+      if (!entityId) return;
+      this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId } }));
+    });
+  }
+
+  setConfig(config) {
+    if (!config?.weather && !config?.temperature) throw new Error("Indica una entidad en weather o en temperature");
+    const merged = { name: "El tiempo", days: 5, stale_hours: 4, ...config };
+    for (const key of ["days", "stale_hours"]) {
+      merged[key] = Number(merged[key]);
+      if (!Number.isFinite(merged[key])) throw new Error(`${key} tiene que ser un número`);
+    }
+    this._config = merged;
+    this._trend = null;
+    this._trendAt = 0;
+    this._stop();
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  connectedCallback() {
+    this._timer = setInterval(() => this._render(), 60000);
+    this._render();
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    this._stop();
+  }
+
+  getCardSize() { return 11; }
+  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+
+  static getStubConfig(hass) {
+    return { weather: Object.keys(hass?.states ?? {}).find((id) => id.startsWith("weather.")) ?? "" };
+  }
+
+  static getConfigForm() {
+    const labels = {
+      name: "Nombre", weather: "Tiempo actual", forecast: "Previsión (si es otra entidad)", temperature: "Temperatura", temperature_min: "Mínima de hoy",
+      temperature_max: "Máxima de hoy", humidity: "Humedad", pressure: "Presión", wind_speed: "Viento", wind_bearing: "Dirección del viento",
+      wind_gust: "Racha máxima de hoy", rain: "Lluvia de hoy", days: "Días de previsión", stale_hours: "Avisar si la estación no cambia en (horas)",
+    };
+    const entity = (name, domain) => ({ name, selector: { entity: { filter: { domain } } } });
+    const number = (name, min, max) => ({ name, selector: { number: { min, max, step: 1, mode: "box" } } });
+    return {
+      schema: [
+        { name: "name", selector: { text: {} } }, entity("weather", "weather"), entity("forecast", "weather"),
+        ...WEATHER_SENSORS.map((name) => entity(name, "sensor")), number("days", 0, 10), number("stale_hours", 1, 168),
+      ],
+      computeLabel: (field) => labels[field.name] ?? field.name,
+    };
+  }
+
+  /* ---- previsión ---- */
+
+  _stop() {
+    this._subscription = null;
+    for (const unsub of this._unsubs ?? []) unsub.then((off) => off?.()).catch(() => {});
+    this._unsubs = [];
+    this._forecasts = {};
+  }
+
+  _subscribe() {
+    const id = this._config.forecast || this._config.weather;
+    if (this._subscription || !id || !this.isConnected || !this._hass.connection || !this._hass.states[id]) return;
+    const token = (this._subscription = {});
+    this._unsubs = ["hourly", "daily"].map((type) => {
+      const pending = this._hass.connection.subscribeMessage((event) => {
+        if (this._subscription !== token) return;
+        this._forecasts[type] = event.forecast ?? [];
+        this._render();
+      }, { type: "weather/subscribe_forecast", forecast_type: type, entity_id: id });
+      pending.catch(() => {}); // Hay servicios sin previsión por horas o por días.
+      return pending;
+    });
+  }
+
+  // Cambio de presión en las últimas 3 horas.
+  async _loadTrend() {
+    const id = this._config.pressure;
+    const now = Date.now();
+    if (!id || !this.isConnected || !this._hass.callWS || now - this._trendAt < 10 * 60000) return;
+    this._trendAt = now;
+    try {
+      const data = await this._hass.callWS({
+        type: "recorder/statistics_during_period", start_time: new Date(now - 3 * HOUR_MS).toISOString(),
+        statistic_ids: [id], period: "5minute", types: ["mean"], units: { pressure: "hPa" },
+      });
+      if (this._config.pressure !== id) return;
+      const points = (data?.[id] ?? []).filter((p) => Number.isFinite(p.mean));
+      // Hacen falta al menos dos horas para hablar de tendencia.
+      this._trend = points.length >= 24 ? points.at(-1).mean - points[0].mean : null;
+    } catch {
+      this._trend = null;
+    }
+    this._render();
+  }
+
+  /* ---- lectura ---- */
+
+  // Primero el sensor propio; si no está configurado, el dato de la entidad weather.
+  _get(key) {
+    const c = this._config;
+    const weather = this._hass.states[c.weather];
+    const state = c[key] ? this._hass.states[c[key]] : null;
+    const raw = c[key] ? state?.state : weather?.attributes?.[key];
+    const value = raw === undefined || raw === null || String(raw).trim() === "" ? NaN : Number(raw);
+    const unit = c[key] ? state?.attributes?.unit_of_measurement : weather?.attributes?.[`${key}_unit`];
+    return { value: Number.isFinite(value) ? value : null, unit: unit ?? "", entity: c[key] || c.weather || "" };
+  }
+
+  _format(value, digits) { return formatNumber(this._hass, value, digits); }
+  _degrees(value, digits = 0) { return value === null || value === undefined ? "—" : `${this._format(value, digits)}°`; }
+  _local(date, options) { return new Intl.DateTimeFormat("es-ES", { timeZone: this._hass.config?.time_zone, ...options }).format(date); }
+  _hour(date) { return Number(this._local(date, { hour: "2-digit", hourCycle: "h23" })); }
+  _dayKey(date) { return this._local(date, { year: "numeric", month: "2-digit", day: "2-digit" }); }
+
+  /* ---- pintado ---- */
+
+  _render() {
+    if (!this._config || !this._hass) return;
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    this._subscribe();
+    this._renderNow($);
+    this._renderWind($);
+    this._renderFacts($);
+    const hours = this._upcoming();
+    this._renderNotice($, hours);
+    this._renderHours($, hours);
+    this._renderDays($);
+    this._loadTrend();
+  }
+
+  _renderNow($) {
+    const c = this._config;
+    const temp = this._get("temperature");
+    const known = (id) => { const s = this._hass.states[id]?.state; return s && s !== "unavailable" && s !== "unknown" ? s : null; };
+    const condition = known(c.weather) ?? known(c.forecast);
+    $(".name").textContent = c.name;
+    $(".now").dataset.entity = temp.entity;
+    $(".temp b").textContent = this._degrees(temp.value, 1);
+    $(".temp b").style.color = temp.value === null ? "" : heat(temp.value);
+    $(".icon").hidden = !condition;
+    if (condition !== this._condition) {
+      this._condition = condition;
+      $(".icon").innerHTML = condition ? skyIcon(condition) : "";
+    }
+    $(".cond").textContent = condition ? CONDITIONS[condition]?.[0] ?? condition : temp.value === null ? "Sin datos" : "";
+    const today = (this._forecasts.daily ?? []).find((d) => this._dayKey(new Date(d.datetime)) === this._dayKey(new Date()));
+    const lo = this._get("temperature_min").value ?? today?.templow ?? null;
+    const hi = this._get("temperature_max").value ?? today?.temperature ?? null;
+    $(".range").textContent = lo === null && hi === null ? "" : `Mín ${this._degrees(lo, 1)} · Máx ${this._degrees(hi, 1)}`;
+  }
+
+  _renderWind($) {
+    const wind = this._get("wind_speed");
+    const bearing = this._get("wind_bearing").value;
+    $(".compass").hidden = !wind.entity || (!this._config.wind_speed && wind.value === null);
+    $(".compass").dataset.entity = wind.entity;
+    const kmh = wind.value === null ? 0 : wind.value * ({ "m/s": 3.6, mph: 1.609, kn: 1.852 }[wind.unit] ?? 1);
+    const calm = wind.value !== null && kmh < 1;
+    const blowing = kmh >= 1 && bearing !== null;
+    $(".speed b").textContent = wind.value === null ? "—" : calm ? "Calma" : this._format(wind.value, wind.value < 10 ? 1 : 0);
+    $(".unit").textContent = wind.value === null ? "sin datos" : calm ? "sin viento" : wind.unit;
+    $(".from").textContent = blowing ? WINDS[Math.round((((bearing % 360) + 360) % 360) / 45) % 8] : "";
+    // La flecha entra por donde viene el viento.
+    for (const el of this.shadowRoot.querySelectorAll(".vane")) {
+      el.style.display = blowing ? "" : "none";
+      el.style.transform = `rotate(${bearing ?? 0}deg)`;
+    }
+    $(".breeze").classList.toggle("mid", kmh >= 12 && kmh < 35);
+    $(".breeze").classList.toggle("high", kmh >= 35);
+  }
+
+  _renderFacts($) {
+    const show = (sel, key, digits, note) => {
+      const { value, unit, entity } = this._get(key);
+      $(sel).hidden = !this._config[key] && value === null;
+      $(sel).dataset.entity = entity;
+      const suffix = document.createElement("span");
+      suffix.textContent = ` ${unit || (key === "humidity" ? "%" : "")}`;
+      $(`${sel} b`).replaceChildren(...(value === null ? ["—"] : [this._format(value, digits), suffix]));
+      if (note) $(`${sel} .note`).textContent = value === null ? "" : note(value);
+    };
+    show(".gust", "wind_gust", 0);
+    show(".hum", "humidity", 0, (v) => (v < 40 ? "baja" : v < 70 ? "normal" : v < 90 ? "alta" : "muy alta"));
+    show(".pres", "pressure", 0, () => (this._trend === null ? "" : this._trend <= -1 ? "bajando" : this._trend >= 1 ? "subiendo" : "estable"));
+    show(".rain", "rain", 1);
+    $(".facts").hidden = [".gust", ".hum", ".pres", ".rain"].every((sel) => $(sel).hidden);
+  }
+
+  _upcoming() {
+    const now = Date.now();
+    return (this._forecasts.hourly ?? [])
+      .map((h) => ({ ...h, at: new Date(h.datetime) }))
+      .filter((h) => Number.isFinite(h.temperature) && h.at.getTime() > now - HOUR_MS && h.at.getTime() <= now + 24 * HOUR_MS);
+  }
+
+  _renderNotice($, hours) {
+    const c = this._config;
+    const texts = [];
+    const own = WEATHER_SENSORS.map((key) => this._hass.states[c[key]]).filter(Boolean);
+    const newest = Math.max(...own.map((s) => new Date(s.last_updated).getTime()));
+    const age = own.length ? Math.floor((Date.now() - newest) / HOUR_MS) : 0;
+    if (age >= c.stale_hours) texts.push(`La estación lleva ${age < 48 ? `${age} h` : `${Math.floor(age / 24)} días`} sin cambios`);
+    const when = (h) => `${this._dayKey(h.at) === this._dayKey(new Date()) ? "hoy" : "mañana"} a las ${this._hour(h.at)} h`;
+    const factor = { "m/s": 3.6, mph: 1.609, kn: 1.852 }[this._hass.states[c.forecast || c.weather]?.attributes?.wind_speed_unit] ?? 1;
+    const celsius = this._hass.states[c.forecast || c.weather]?.attributes?.temperature_unit !== "°F";
+    const frost = celsius && hours.find((h) => h.temperature <= 0);
+    if (frost) texts.push(`Posible helada ${when(frost)}`);
+    const gale = hours.find((h) => (h.wind_gust_speed ?? h.wind_speed ?? 0) * factor >= 50);
+    if (gale) texts.push(`Viento fuerte ${when(gale)}`);
+    $(".notice").hidden = !texts.length;
+    $(".notice").textContent = texts.join(" · ");
+  }
+
+  _renderHours($, hours) {
+    $(".hourly").hidden = hours.length < 3;
+    if (hours.length < 3) return;
+    $(".hourly .label").textContent = `Próximas ${hours.length - 1} horas`;
+    const temps = hours.map((h) => h.temperature);
+    const [lo, hi] = [Math.min(...temps), Math.max(...temps)];
+    // Con días muy planos se deja un margen para no exagerar un grado de diferencia.
+    const pad = Math.max(0, 6 - (hi - lo)) / 2;
+    const y = (t) => 8 + (1 - (t - lo + pad) / (hi - lo + 2 * pad)) * 66;
+    const x = (i) => (i / (hours.length - 1)) * 240;
+    const line = hours.map((h, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(h.temperature).toFixed(1)}`).join("");
+    $(".curve").setAttribute("d", line);
+    $(".fill").setAttribute("d", `${line}L240 100L0 100Z`);
+    const span = hi - lo + 2 * pad;
+    $("#tiempo-heat").innerHTML = [0, 0.25, 0.5, 0.75, 1]
+      .map((k) => `<stop offset="${k}" stop-color="${heat(hi + pad - ((k * 100 - 8) / 66) * span)}"/>`).join("");
+
+    const mm = hours.map((h) => Math.max(0, Number(h.precipitation) || 0));
+    const top = Math.max(3, ...mm);
+    const width = 240 / hours.length;
+    $(".bars").innerHTML = mm.map((v, i) => (v >= 0.1
+      ? `<rect x="${(i * width + 1).toFixed(1)}" y="${(100 - (v / top) * 45).toFixed(1)}" width="${(width - 2).toFixed(1)}" height="${((v / top) * 45).toFixed(1)}" rx="1"/>` : "")).join("");
+    const total = mm.reduce((a, b) => a + b, 0);
+    const first = mm.findIndex((v) => v >= 0.1);
+    $(".rainy").classList.toggle("wet", first >= 0);
+    $(".rainy").textContent = first < 0 ? "Sin lluvia" : `${first === 0 ? "Lluvia ahora" : `Lluvia a las ${this._hour(hours[first].at)} h`} · ${this._format(total, 1)} mm`;
+
+    const peaks = [temps.indexOf(hi), temps.indexOf(lo)].filter((v, i, all) => all.indexOf(v) === i);
+    $(".peaks").innerHTML = peaks.map((i) => {
+      const left = (i / (hours.length - 1)) * 100;
+      const pos = `left:${left}%;top:${y(temps[i])}%`;
+      return `<i style="${pos}"></i><span style="left:${clamp(left, 5, 95)}%;top:${y(temps[i])}%">${this._degrees(temps[i])}</span>`;
+    }).join("");
+    const last = hours.length - 1;
+    const marks = [0, 0.25, 0.5, 0.75, 1].map((k) => Math.round(k * last));
+    $(".ticks").innerHTML = marks.map((i) => `<span style="left:${(i / last) * 100}%">${i ? `${this._hour(hours[i].at)} h` : "Ahora"}</span>`).join("");
+  }
+
+  _renderDays($) {
+    const today = this._dayKey(new Date());
+    const start = Date.now() - 24 * HOUR_MS;
+    const days = (this._forecasts.daily ?? [])
+      .map((d) => ({ ...d, at: new Date(d.datetime) }))
+      .filter((d) => Number.isFinite(d.temperature) && (d.at.getTime() > start && (this._dayKey(d.at) === today || d.at.getTime() > Date.now())))
+      .slice(0, this._config.days);
+    $(".days").hidden = !days.length;
+    if (!days.length) return;
+    const lows = days.map((d) => (Number.isFinite(d.templow) ? d.templow : d.temperature));
+    const lo = Math.min(...lows);
+    const hi = Math.max(...days.map((d) => d.temperature));
+    const pos = (t) => (hi === lo ? 0 : ((t - lo) / (hi - lo)) * 100);
+    $(".days").innerHTML = days.map((d, i) => {
+      const name = this._dayKey(d.at) === today ? "Hoy" : this._local(d.at, { weekday: "short" });
+      const rain = Number(d.precipitation) >= 0.1 ? `${this._format(Number(d.precipitation), 1)} mm` : "";
+      const left = Math.min(pos(lows[i]), 94);
+      const width = Math.max(6, pos(d.temperature) - left);
+      return `<div class="day"><span class="when">${name}</span>${skyIcon(d.condition === "clear-night" ? "sunny" : d.condition)}<span class="mm">${rain}</span>
+        <span class="lo">${this._degrees(lows[i])}</span>
+        <span class="bar"><i style="left:${left}%;width:${width}%;background:linear-gradient(90deg,${heat(lows[i])},${heat(d.temperature)})"></i></span>
+        <span class="hi">${this._degrees(d.temperature)}</span></div>`;
+    }).join("");
+  }
+}
+
+if (!customElements.get("tiempo-card")) {
+  customElements.define("tiempo-card", TiempoCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "tiempo-card",
+    name: "El tiempo",
+    description: "Tiempo actual, viento, próximas 24 horas y previsión por días.",
+    documentationURL: "https://github.com/dcolet5/home-assistant-cards",
+  });
+  console.info(`tiempo-card ${VERSION}`);
 }

@@ -4,6 +4,7 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 
 - [Piscina](#piscina): temperatura, pH, horas de depuradora y mandos.
 - [Energía solar](#energía-solar): placas, casa y red en directo, y cómo va el día.
+- [El tiempo](#el-tiempo): ahora, viento, próximas 24 horas y previsión por días.
 
 ## Instalación
 
@@ -133,6 +134,52 @@ devices:
 
 Acepta sensores en W o kW y en Wh o kWh.
 
+## El tiempo
+
+| Normal | Helada | Tormenta |
+|---|---|---|
+| ![Tarjeta del tiempo con nubes y claros](docs/tiempo-normal.png) | ![Tarjeta del tiempo con aviso de helada](docs/tiempo-frio.png) | ![Tarjeta del tiempo con tormenta y viento](docs/tiempo-tormenta.png) |
+
+Las capturas usan datos de ejemplo.
+
+- La flecha de la brújula entra por donde viene el viento; las rayas corren más cuanto más sopla.
+- Curva de temperatura de las próximas 24 horas, con la lluvia en barras y la hora a la que empieza.
+- Previsión por días con la mínima y la máxima en la misma escala.
+- El color de las temperaturas va del azul (frío) al ámbar (calor).
+- Avisa de posible helada, de viento de 50 km/h o más y de que la estación lleva horas sin cambios.
+- La presión dice si sube o baja respecto a hace 3 horas, con las estadísticas de Home Assistant.
+- Al tocar un dato se abre su historial.
+
+### Configuración
+
+Basta con una entidad `weather`. Si tienes una estación propia, añade sus sensores:
+
+```yaml
+type: custom:tiempo-card
+name: Mi pueblo
+weather: weather.mi_estacion
+forecast: weather.forecast_casa
+temperature: sensor.estacion_temperatura
+temperature_min: sensor.estacion_minima_hoy
+temperature_max: sensor.estacion_maxima_hoy
+humidity: sensor.estacion_humedad
+pressure: sensor.estacion_presion
+wind_speed: sensor.estacion_viento
+wind_bearing: sensor.estacion_direccion_viento
+wind_gust: sensor.estacion_racha_hoy
+rain: sensor.estacion_lluvia_hoy
+```
+
+| Opción | Por defecto | Qué es |
+|---|---|---|
+| `weather` | | Tiempo actual. Hace falta esta o `temperature` |
+| `forecast` | la de `weather` | Entidad `weather` de la que sale la previsión |
+| `temperature`, `humidity`, `pressure`, `wind_speed`, `wind_bearing` | los de `weather` | Sensores de la estación |
+| `temperature_min` / `temperature_max` | los de la previsión | Mínima y máxima de hoy |
+| `wind_gust` / `rain` | | Racha máxima y lluvia de hoy |
+| `days` | `5` | Días de previsión; `0` la oculta |
+| `stale_hours` | `4` | Horas sin cambios para avisar de la estación |
+
 ## Pruebas
 
 Con [Playwright](https://playwright.dev) instalado:
@@ -140,6 +187,7 @@ Con [Playwright](https://playwright.dev) instalado:
 ```bash
 node test/piscina-card.test.cjs
 node test/energia-card.test.cjs
+node test/tiempo-card.test.cjs
 ```
 
 ## Licencia
