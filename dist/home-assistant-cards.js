@@ -1,7 +1,7 @@
-/* home-assistant-cards · piscina-card, energia-card y tiempo-card
+/* home-assistant-cards · piscina-card, energia-card, tiempo-card y camaras-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "6.0.0";
+const VERSION = "7.0.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -1553,4 +1553,495 @@ if (!customElements.get("tiempo-card")) {
     documentationURL: "https://github.com/dcolet5/home-assistant-cards",
   });
   console.info(`tiempo-card ${VERSION}`);
+}
+
+/* -------------------------------------------------------------- camaras-card */
+
+const DAY_MS = 24 * HOUR_MS;
+// Detecciones, de más a menos importante: [clave, ahora mismo, en la leyenda, color].
+const DETECTIONS = [
+  ["visitor", "Llaman al timbre", "Timbre", "alert"], ["person", "Persona", "Personas", "alert"],
+  ["package", "Paquete", "Paquetes", "other"], ["vehicle", "Vehículo", "Vehículos", "other"],
+  ["animal", "Animal", "Animales", "other"], ["motion", "Movimiento", "Movimiento", "motion"],
+];
+const LIVE_FEATURE = 2; // CameraEntityFeature.STREAM
+
+const CAMERAS_STYLE = `
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+    --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --blue: #38bdf8; --alert: #fbbf24; --good: #6ee7b7; }
+  ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  svg { display: block; }
+  .root { position: relative; overflow: hidden; height: 100%; box-sizing: border-box; align-content: start; padding: 16px;
+    border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14; background: var(--bg);
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .name { flex: none; max-width: 60%; font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .status { min-width: 0; padding: 5px 11px; border-radius: 99px; font-size: 13px; font-weight: 600; background: var(--panel); color: var(--muted);
+    box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .status.alert { color: var(--alert); background: color-mix(in srgb, var(--alert) 15%, transparent); }
+
+  .stage { position: relative; overflow: hidden; border-radius: 14px; background: #0b1320; aspect-ratio: 16 / 9; }
+  .stage > img, .stage .live, .stage .open { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .stage > img { object-fit: cover; }
+  .stage .live { --ha-card-background: transparent; --card-background-color: transparent; --ha-card-border-width: 0; --ha-card-border-radius: 0; --ha-card-box-shadow: none; pointer-events: none; }
+  .stage .live > * { display: block; width: 100%; height: 100%; }
+  .stage::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+    background: linear-gradient(#0b132080, transparent 26%, transparent 62%, #0b1320cc); transition: box-shadow .3s; }
+  .stage.alert::after { box-shadow: inset 0 0 0 2px var(--alert); }
+  .stage .open:focus-visible { outline-offset: -4px; }
+  .message { position: absolute; inset: 0; display: grid; place-content: center; padding: 20px; text-align: center; color: var(--muted); }
+  .badge { position: absolute; z-index: 1; top: 10px; left: 12px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; pointer-events: none; }
+  .badge i { width: 8px; height: 8px; border-radius: 50%; background: var(--good); animation: pulse 2s ease-in-out infinite; }
+  .badge.still i { background: #94a3b8; animation: none; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .caption { position: absolute; z-index: 1; left: 13px; right: 64px; bottom: 10px; pointer-events: none; }
+  .caption b { display: block; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .caption span { font-size: 13px; color: #dbe4ef; }
+  .stage.alert .caption span { color: var(--alert); font-weight: 600; }
+  .lamp { position: absolute; z-index: 1; right: 10px; bottom: 10px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: #0b1320b3; }
+  .lamp svg { width: 21px; height: 21px; }
+  .lamp.on { background: var(--alert); color: #1b2a3f; }
+  .lamp:disabled { opacity: .45; cursor: not-allowed; }
+
+  .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+  .thumbs.few { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .thumb { position: relative; overflow: hidden; border-radius: 12px; aspect-ratio: 16 / 10; background: #0b1320; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; opacity: .75; transition: opacity .3s; }
+  .thumb.on img { opacity: 1; }
+  .thumb::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(transparent 45%, #0b1320d9); }
+  .thumb.on::after { box-shadow: inset 0 0 0 2px var(--blue); }
+  .thumb.alert::after { box-shadow: inset 0 0 0 2px var(--alert); }
+  .thumb.off img { visibility: hidden; }
+  .thumb span { position: absolute; z-index: 1; left: 8px; right: 8px; bottom: 6px; font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .thumb small { position: absolute; z-index: 1; inset: 0 6px 16px; display: grid; place-content: center; font-size: 11px; color: var(--muted); text-align: center; }
+
+  .panel { padding: 12px 13px; border-radius: 14px; background: var(--panel); min-width: 0; }
+  .line { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .label { flex: none; font-size: 13px; color: var(--muted); }
+  .last { font-size: 13px; font-weight: 600; text-align: right; }
+  .rows { display: grid; gap: 8px; margin-top: 11px; }
+  .row { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 10px; width: 100%; }
+  .row span { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .track { position: relative; height: 20px; border-radius: 6px; overflow: hidden; background: #ffffff0d; }
+  .track i { position: absolute; border-radius: 2px; min-width: 3px; transform: translateX(-1px); }
+  .track .motion { top: 7px; bottom: 7px; background: #94a3b8; }
+  .track .other { top: 4px; bottom: 4px; background: var(--blue); }
+  .track .alert { top: 2px; bottom: 2px; background: var(--alert); }
+  .ticks { display: flex; justify-content: space-between; margin: 5px 0 0 74px; font-size: 12px; color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 9px; font-size: 13px; color: var(--muted); }
+  .legend span { display: flex; align-items: center; gap: 6px; }
+  .legend i { width: 8px; height: 8px; border-radius: 3px; }
+  .legend .motion { background: #94a3b8; } .legend .other { background: var(--blue); } .legend .alert { background: var(--alert); }
+  .legend b { color: #f1f5f9; font-weight: 600; }
+  [hidden] { display: none !important; }
+
+  @container (max-width: 335px) { .root { padding: 14px; } .line { display: block; } .last { text-align: left; } }
+  @media (prefers-reduced-motion: reduce) { .badge i { animation: none; } }
+`;
+
+const CAMERAS_TEMPLATE = `
+  <style>${CAMERAS_STYLE}</style>
+  <ha-card>
+    <div class="root">
+      <div class="head"><div class="name"></div><div class="status"></div></div>
+      <div class="stage">
+        <img alt="" hidden>
+        <div class="live"></div>
+        <div class="message" hidden></div>
+        <button class="open" data-act="open"></button>
+        <div class="badge"><i></i><span></span></div>
+        <div class="caption"><b></b><span></span></div>
+        <button class="lamp" data-act="lamp" hidden>${icon("light")}</button>
+      </div>
+      <div class="thumbs"></div>
+      <div class="panel" hidden>
+        <div class="line"><span class="label">Últimas 24 horas</span><span class="last"></span></div>
+        <div class="rows"></div>
+        <div class="ticks"></div>
+        <div class="legend"></div>
+      </div>
+    </div>
+  </ha-card>
+`;
+
+class CamarasCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = CAMERAS_TEMPLATE;
+    this._visible = false;
+    this._shots = new Map();
+    this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
+  }
+
+  setConfig(config) {
+    if (!Array.isArray(config?.cameras) || !config.cameras.length) throw new Error("Indica al menos una cámara en cameras");
+    const cameras = config.cameras.map((c) => (typeof c === "string" ? { entity: c } : c));
+    if (cameras.some((c) => !c?.entity?.startsWith?.("camera."))) throw new Error("Cada elemento de cameras necesita una entidad camera");
+    const merged = { name: "Cámaras", live: true, follow: true, refresh: 10, ...config, cameras };
+    merged.refresh = Number(merged.refresh);
+    if (!(merged.refresh >= 2)) throw new Error("refresh tiene que ser un número de segundos, 2 como mínimo");
+    this._config = merged;
+    this._selected = Math.min(this._selected ?? 0, cameras.length - 1);
+    this._events = null;
+    this._historyAt = 0;
+    this._active = null;
+    this._shots.clear();
+    this._stopLive();
+    this._build();
+    this._schedule();
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this._live) this._live.hass = hass;
+    this._render();
+  }
+
+  connectedCallback() {
+    // Fuera de la pantalla no se pide vídeo ni imágenes.
+    this._observer = new IntersectionObserver((entries) => {
+      this._visible = entries.at(-1).isIntersecting;
+      this._render();
+      this._refresh();
+    }, { rootMargin: "150px" });
+    this._observer.observe(this);
+    this._schedule();
+  }
+
+  disconnectedCallback() {
+    this._observer?.disconnect();
+    this._visible = false;
+    clearInterval(this._timer);
+    clearInterval(this._clock);
+    this._stopLive();
+  }
+
+  getCardSize() { return 9; }
+  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+
+  static getStubConfig(hass) {
+    const ids = Object.keys(hass?.states ?? {}).filter((id) => id.startsWith("camera.") && hass.states[id].state !== "unavailable");
+    return { cameras: ids.slice(0, 3).map((entity) => ({ entity })) };
+  }
+
+  static getConfigForm() {
+    const labels = {
+      name: "Nombre", cameras: "Cámaras", live: "Vídeo en directo en la imagen grande",
+      follow: "Cambiar sola a la cámara que detecta a alguien", refresh: "Segundos entre imágenes",
+    };
+    const entity = (label, domain) => ({ label, selector: { entity: { filter: { domain } } } });
+    return {
+      schema: [
+        { name: "name", selector: { text: {} } },
+        { name: "cameras", required: true, selector: { object: { multiple: true, label_field: "name", description_field: "entity", fields: {
+          entity: { ...entity("Cámara", "camera"), required: true }, name: { label: "Nombre", selector: { text: {} } }, light: entity("Luz", ["light", "switch"]),
+          visitor: entity("Timbre", "binary_sensor"), person: entity("Persona", "binary_sensor"), package: entity("Paquete", "binary_sensor"),
+          vehicle: entity("Vehículo", "binary_sensor"), animal: entity("Animal", "binary_sensor"), motion: entity("Movimiento", "binary_sensor"),
+          aspect_ratio: { label: "Proporción de la imagen (16:9, 4:3…)", selector: { text: {} } },
+        } } } },
+        { name: "live", selector: { boolean: {} } }, { name: "follow", selector: { boolean: {} } },
+        { name: "refresh", selector: { number: { min: 2, max: 300, step: 1, mode: "box" } } },
+      ],
+      computeLabel: (field) => labels[field.name] ?? field.name,
+    };
+  }
+
+  /* ---- lectura ---- */
+
+  _state(id) { return id ? this._hass.states[id] : undefined; }
+  _works(camera) { const s = this._state(camera.entity)?.state; return Boolean(s) && s !== "unavailable"; }
+  _title(camera) { return camera.name || this._state(camera.entity)?.attributes?.friendly_name || camera.entity; }
+  _detected(camera) { return DETECTIONS.filter(([key]) => this._state(camera[key])?.state === "on"); }
+  _hasSensors(camera) { return DETECTIONS.some(([key]) => camera[key]); }
+
+  _ago(ms) {
+    const minutes = Math.floor((Date.now() - ms) / 60000);
+    if (minutes < 1) return "hace un momento";
+    if (minutes < 60) return `hace ${minutes} min`;
+    return `hace ${Math.floor(minutes / 60)} h`;
+  }
+
+  _lastOf(camera) {
+    const events = (this._events ?? []).filter((e) => e.camera === camera && e.kind !== "motion");
+    return events.reduce((best, e) => (!best || e.end > best.end ? e : best), null);
+  }
+
+  /* ---- acciones ---- */
+
+  _click(ev) {
+    const button = ev.target.closest?.("button");
+    if (!button || !this._hass) return;
+    const camera = this._config.cameras[this._selected];
+    if (button.dataset.index !== undefined) {
+      this._pickedAt = Date.now();
+      this._select(Number(button.dataset.index));
+    } else if (button.dataset.act === "open") {
+      this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: camera.entity } }));
+    } else if (button.dataset.act === "lamp") {
+      this._hass.callService("homeassistant", "toggle", { entity_id: camera.light });
+    }
+  }
+
+  _select(index) {
+    if (index === this._selected) return;
+    this._selected = index;
+    this._stopLive();
+    this._render();
+  }
+
+  // Si alguien llama o aparece, pasa a esa cámara, salvo que se haya elegido otra hace poco.
+  _follow() {
+    const active = new Set();
+    for (const camera of this._config.cameras) {
+      for (const [key] of this._detected(camera)) active.add(camera[key]);
+    }
+    const before = this._active;
+    this._active = active;
+    if (before && (active.size !== before.size || [...active].some((id) => !before.has(id)))) this._historyAt = Math.min(this._historyAt, Date.now() - 4.75 * 60000);
+    if (!this._config.follow || Date.now() - (this._pickedAt ?? 0) < 60000) return;
+    for (const key of ["visitor", "person"]) {
+      const index = this._config.cameras.findIndex((c) => active.has(c[key]) && !before?.has(c[key]) && this._works(c));
+      if (index >= 0) return this._select(index);
+    }
+  }
+
+  /* ---- imágenes ---- */
+
+  _schedule() {
+    clearInterval(this._timer);
+    clearInterval(this._clock);
+    if (!this._config || !this.isConnected) return;
+    this._timer = setInterval(() => this._refresh(), this._config.refresh * 1000);
+    this._clock = setInterval(() => this._render(), 30000);
+  }
+
+  _refresh() {
+    if (!this._visible || document.hidden || !this._hass) return;
+    for (const camera of this._config.cameras) {
+      const picture = this._state(camera.entity)?.attributes?.entity_picture;
+      const shot = this._shots.get(camera) ?? {};
+      if (!picture || !this._works(camera) || shot.loading) continue;
+      const url = `${picture}${picture.includes("?") ? "&" : "?"}width=640&height=480&_=${Date.now()}`;
+      const image = new Image();
+      shot.loading = true;
+      shot.asked = true;
+      this._shots.set(camera, shot);
+      const done = (ok) => {
+        shot.loading = false;
+        shot.failed = !ok;
+        if (ok) shot.src = image.src;
+        this._render();
+      };
+      image.onload = () => done(true);
+      image.onerror = () => done(false);
+      image.src = this._hass.hassUrl ? this._hass.hassUrl(url) : url;
+    }
+  }
+
+  // El vídeo lo pone la propia tarjeta de imagen de Home Assistant.
+  async _startLive(camera) {
+    if (this._liveFor === camera || !window.loadCardHelpers) return;
+    this._stopLive();
+    this._liveFor = camera;
+    try {
+      const helpers = await window.loadCardHelpers();
+      if (this._liveFor !== camera) return;
+      const none = { action: "none" };
+      const card = helpers.createCardElement({
+        type: "picture-entity", entity: camera.entity, camera_view: "live", show_name: false, show_state: false,
+        fit_mode: "cover", aspect_ratio: this._ratio(camera), tap_action: none, hold_action: none, double_tap_action: none,
+      });
+      card.hass = this._hass;
+      card.inert = true;
+      this._live = card;
+      this.shadowRoot.querySelector(".live").replaceChildren(card);
+    } catch {
+      this._live = null; // Queda la imagen fija.
+    }
+    this._render();
+  }
+
+  _stopLive() {
+    this._live = null;
+    this._liveFor = null;
+    this.shadowRoot.querySelector(".live").replaceChildren();
+  }
+
+  _ratio(camera) {
+    const match = /^\s*(\d+(?:\.\d+)?)\s*[:/x]\s*(\d+(?:\.\d+)?)\s*$/.exec(camera.aspect_ratio ?? "");
+    return match && Number(match[1]) && Number(match[2]) ? `${match[1]}:${match[2]}` : "16:9";
+  }
+
+  /* ---- historial ---- */
+
+  async _loadHistory() {
+    const now = Date.now();
+    const cameras = this._config.cameras;
+    const ids = [...new Set(cameras.flatMap((c) => DETECTIONS.map(([key]) => c[key]).filter(Boolean)))];
+    if (!ids.length || !this._visible || !this._hass.callWS || now - this._historyAt < 5 * 60000) return;
+    this._historyAt = now;
+    try {
+      const data = await this._hass.callWS({
+        type: "history/history_during_period", start_time: new Date(now - DAY_MS).toISOString(), end_time: new Date(now).toISOString(),
+        entity_ids: ids, minimal_response: true, no_attributes: true,
+      });
+      if (this._config.cameras !== cameras) return;
+      this._events = cameras.flatMap((camera) => DETECTIONS.flatMap(([kind]) => this._spans(data?.[camera[kind]] ?? [], now).map((span) => ({ ...span, camera, kind }))));
+    } catch {
+      this._events = null;
+    }
+    this._render();
+  }
+
+  // Tramos con la detección activa; los separados por menos de un minuto cuentan como uno.
+  _spans(states, now) {
+    const spans = [];
+    states.forEach((state, i) => {
+      if (state.s !== "on") return;
+      const start = Math.max(state.lu * 1000, now - DAY_MS);
+      const end = i + 1 < states.length ? states[i + 1].lu * 1000 : now;
+      const last = spans.at(-1);
+      if (last && start - last.end < 60000) last.end = end;
+      else spans.push({ start, end });
+    });
+    return spans;
+  }
+
+  /* ---- pintado ---- */
+
+  _build() {
+    const make = (className) => (_, index) => {
+      const button = document.createElement("button");
+      button.className = className;
+      button.dataset.index = index;
+      button.innerHTML = className === "thumb" ? '<img alt="" hidden><small></small><span></span>' : '<span></span><div class="track"></div>';
+      return button;
+    };
+    const { cameras } = this._config;
+    const thumbs = this.shadowRoot.querySelector(".thumbs");
+    thumbs.replaceChildren(...cameras.map(make("thumb")));
+    thumbs.classList.toggle("few", cameras.length <= 3);
+    thumbs.hidden = cameras.length < 2;
+    this.shadowRoot.querySelector(".rows").replaceChildren(...cameras.map(make("row")));
+  }
+
+  _render() {
+    if (!this._config || !this._hass) return;
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    this._follow();
+    this._renderHead($);
+    this._renderStage($);
+    this._renderThumbs();
+    this._renderHistory($);
+    this._loadHistory();
+    if (this._config.cameras.some((c) => !this._shots.get(c)?.asked)) this._refresh();
+  }
+
+  _renderHead($) {
+    const { cameras } = this._config;
+    const important = new Set(["visitor", "person"]);
+    const seen = cameras.map((c) => [c, this._detected(c).find(([key]) => important.has(key))]).filter(([, d]) => d);
+    seen.sort((a, b) => DETECTIONS.indexOf(a[1]) - DETECTIONS.indexOf(b[1]));
+    const down = cameras.filter((c) => !this._works(c)).length;
+    $(".name").textContent = this._config.name;
+    $(".status").classList.toggle("alert", seen.length > 0);
+    $(".status").textContent = seen.length ? `${seen[0][1][1]} · ${this._title(seen[0][0])}`
+      : down ? `${down} sin conexión` : cameras.some((c) => this._hasSensors(c)) ? "Todo tranquilo" : "";
+    $(".status").hidden = !$(".status").textContent;
+  }
+
+  _renderStage($) {
+    const camera = this._config.cameras[this._selected];
+    const works = this._works(camera);
+    const canLive = this._config.live && works && this._visible && Boolean(this._state(camera.entity).attributes?.supported_features & LIVE_FEATURE);
+    if (canLive) this._startLive(camera);
+    else if (this._liveFor) this._stopLive();
+
+    const shot = this._shots.get(camera);
+    const src = works ? shot?.src : null;
+    const image = $(".stage > img");
+    image.hidden = !src;
+    if (src && image.getAttribute("src") !== src) image.src = src;
+    $(".message").hidden = Boolean(this._live) || Boolean(src);
+    $(".message").textContent = works ? (shot?.failed ? "La cámara no envía imagen" : "Cargando imagen…") : "Sin conexión con la cámara";
+    $(".stage").style.aspectRatio = this._ratio(camera).replace(":", " / ");
+    $(".badge").hidden = !works;
+    $(".badge").classList.toggle("still", !this._live);
+    $(".badge span").textContent = this._live ? "En directo" : `Imagen cada ${this._config.refresh} s`;
+    $(".caption b").textContent = this._title(camera);
+    $(".open").setAttribute("aria-label", `Ampliar ${this._title(camera)}`);
+
+    const detected = this._detected(camera);
+    const last = this._lastOf(camera);
+    $(".stage").classList.toggle("alert", detected[0]?.[3] === "alert");
+    $(".caption span").textContent = detected.length ? `${detected[0][1]} ahora`
+      : last ? `${DETECTIONS.find(([key]) => key === last.kind)[1].replace("Llaman al timbre", "Timbre")} ${this._ago(last.end)}`
+        : this._events && this._hasSensors(camera) ? "Nadie en las últimas 24 h" : "";
+
+    const lamp = this._state(camera.light);
+    $(".lamp").hidden = !camera.light;
+    $(".lamp").disabled = !lamp || lamp.state === "unavailable";
+    $(".lamp").classList.toggle("on", lamp?.state === "on");
+    $(".lamp").setAttribute("aria-label", lamp?.state === "on" ? "Apagar la luz" : "Encender la luz");
+  }
+
+  _renderThumbs() {
+    this.shadowRoot.querySelectorAll(".thumb").forEach((thumb, index) => {
+      const camera = this._config.cameras[index];
+      const works = this._works(camera);
+      const shot = this._shots.get(camera);
+      const image = thumb.querySelector("img");
+      thumb.classList.toggle("on", index === this._selected);
+      thumb.classList.toggle("off", !works);
+      thumb.classList.toggle("alert", this._detected(camera)[0]?.[3] === "alert");
+      thumb.setAttribute("aria-pressed", String(index === this._selected));
+      image.hidden = !shot?.src;
+      if (shot?.src && image.getAttribute("src") !== shot.src) image.src = shot.src;
+      thumb.querySelector("small").textContent = !works ? "Sin conexión" : shot?.failed && !shot.src ? "Sin imagen" : "";
+      thumb.querySelector("span").textContent = this._title(camera);
+    });
+  }
+
+  _renderHistory($) {
+    const events = this._events;
+    $(".panel").hidden = !events;
+    if (!events) return;
+    const now = Date.now();
+    const start = now - DAY_MS;
+    this.shadowRoot.querySelectorAll(".row").forEach((row, index) => {
+      const camera = this._config.cameras[index];
+      row.hidden = !this._hasSensors(camera);
+      row.querySelector("span").textContent = this._title(camera);
+      // Lo importante se pinta al final, por encima del movimiento.
+      row.querySelector(".track").innerHTML = events.filter((e) => e.camera === camera && e.end > start).reverse().map((e) => {
+        const from = Math.max(e.start, start);
+        return `<i class="${DETECTIONS.find(([key]) => key === e.kind)[3]}" style="left:${(((from - start) / DAY_MS) * 100).toFixed(2)}%;width:${(((e.end - from) / DAY_MS) * 100).toFixed(2)}%"></i>`;
+      }).join("");
+    });
+    const hour = new Intl.DateTimeFormat("es-ES", { hour: "numeric", hourCycle: "h23", timeZone: this._hass.config?.time_zone });
+    $(".ticks").innerHTML = [24, 16, 8, 0].map((h) => `<span>${h ? `${Number.parseInt(hour.format(now - h * HOUR_MS), 10)} h` : "Ahora"}</span>`).join("");
+    $(".legend").innerHTML = DETECTIONS.map(([key, , label, color]) => {
+      const count = events.filter((e) => e.kind === key).length;
+      return count ? `<span><i class="${color}"></i>${label} <b>${count}</b></span>` : "";
+    }).join("");
+    $(".legend").hidden = !events.length;
+    $(".last").textContent = events.length ? "" : "Sin detecciones";
+  }
+}
+
+if (!customElements.get("camaras-card")) {
+  customElements.define("camaras-card", CamarasCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "camaras-card",
+    name: "Cámaras",
+    description: "Una cámara en grande, las demás en pequeño y las detecciones de las últimas 24 horas.",
+    documentationURL: "https://github.com/dcolet5/home-assistant-cards",
+  });
+  console.info(`camaras-card ${VERSION}`);
 }

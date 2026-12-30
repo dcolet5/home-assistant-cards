@@ -5,6 +5,7 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 - [Piscina](#piscina): temperatura, pH, horas de depuradora y mandos.
 - [Energía solar](#energía-solar): placas, casa y red en directo, y cómo va el día.
 - [El tiempo](#el-tiempo): ahora, viento, próximas 24 horas y previsión por días.
+- [Cámaras](#cámaras): una en grande, las demás en pequeño y las detecciones del día.
 
 ## Instalación
 
@@ -180,6 +181,56 @@ rain: sensor.estacion_lluvia_hoy
 | `days` | `5` | Días de previsión; `0` la oculta |
 | `stale_hours` | `4` | Horas sin cambios para avisar de la estación |
 
+## Cámaras
+
+| Todo tranquilo | Llaman al timbre | Cámara con luz |
+|---|---|---|
+| ![Tarjeta de cámaras sin detecciones ahora](docs/camaras-tranquilo.png) | ![Tarjeta de cámaras cuando llaman al timbre](docs/camaras-timbre.png) | ![Tarjeta de cámaras con el botón de la luz encendido](docs/camaras-jardin.png) |
+
+Las capturas usan escenas dibujadas y datos de ejemplo.
+
+- Vídeo en directo en la imagen grande; las pequeñas son fotos que se renuevan cada pocos segundos.
+- Toca una pequeña para ponerla en grande, y la grande para ampliarla.
+- Si llaman al timbre o aparece una persona, pasa sola a esa cámara, salvo que hayas elegido otra en el último minuto.
+- Franja con las detecciones de las últimas 24 horas de cada cámara.
+- Fuera de la pantalla no pide vídeo ni imágenes.
+
+### Configuración
+
+```yaml
+type: custom:camaras-card
+name: Cámaras
+cameras:
+  - entity: camera.entrada
+    name: Entrada
+    aspect_ratio: "4:3"
+    visitor: binary_sensor.entrada_visita
+    person: binary_sensor.entrada_persona
+    vehicle: binary_sensor.entrada_vehiculo
+    motion: binary_sensor.entrada_movimiento
+  - entity: camera.jardin
+    name: Jardín
+    person: binary_sensor.jardin_persona
+    light: light.foco_jardin
+  - entity: camera.garaje
+```
+
+| Opción | Por defecto | Qué es |
+|---|---|---|
+| `cameras` | | Lista de cámaras. Obligatoria |
+| `live` | `true` | Vídeo en directo en la imagen grande; con `false`, solo fotos |
+| `follow` | `true` | Pasar sola a la cámara donde llaman o aparece alguien |
+| `refresh` | `10` | Segundos entre fotos |
+
+De cada cámara solo hace falta `entity`:
+
+| Opción | Qué es |
+|---|---|
+| `name` | Nombre que se muestra |
+| `aspect_ratio` | Proporción de la imagen grande; `16:9` si no se indica |
+| `light` | Luz o interruptor para el botón de la bombilla |
+| `visitor`, `person`, `package`, `vehicle`, `animal`, `motion` | Sensores `binary_sensor` de detección |
+
 ## Pruebas
 
 Con [Playwright](https://playwright.dev) instalado:
@@ -188,6 +239,7 @@ Con [Playwright](https://playwright.dev) instalado:
 node test/piscina-card.test.cjs
 node test/energia-card.test.cjs
 node test/tiempo-card.test.cjs
+node test/camaras-card.test.cjs
 ```
 
 ## Licencia
