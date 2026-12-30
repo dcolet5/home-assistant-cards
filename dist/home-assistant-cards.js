@@ -1,7 +1,7 @@
 /* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card y salud-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "12.2.0";
+const VERSION = "12.3.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -545,6 +545,15 @@ const ENERGY_ICONS = {
 };
 const energyIcon = (key) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ENERGY_ICONS[key]}</svg>`;
 
+// Olas de 26 de largo y el doble de ancho que la bola, para que el vaivén no tenga costuras.
+const wave = (y, h) => `M-26 ${y}${`q6.500 ${-h} 13 0t13 0`.repeat(4)}V54H-26Z`;
+const POOL_ART = `<svg class="pool" viewBox="0 0 52 52" aria-hidden="true">
+  <defs><linearGradient id="energia-agua" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5eead4"/><stop offset="1" stop-color="#0e7490"/></linearGradient></defs>
+  <path class="back" d="${wave(27, 5)}"/>
+  <path class="ladder" d="M19 42V16.500a4 4 0 0 1 8 0M31 42V16.500a4 4 0 0 1 8 0M19 22.500H31M19 29H31"/>
+  <path class="front" d="${wave(32, 5)}"/>
+</svg>`;
+
 const ENERGY_STYLE = `
   :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
     --bg: linear-gradient(160deg, #1b2a3f, #131e2e);
@@ -593,6 +602,15 @@ const ENERGY_STYLE = `
   .node.grid { right: 0; --tone: var(--grid); }
   .node.extra { right: 0; top: 56%; --tone: var(--extra); }
   .node.extra:not(.live) { --tone: #94a3b8; }
+  .node.extra i.water { padding: 0; overflow: hidden; }
+  .node.extra i.water > svg { width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .pool .back { fill: #2dd4bf; opacity: .4; }
+  .pool .front { fill: url(#energia-agua); opacity: .88; }
+  .pool .ladder { stroke: #f0fdfa; stroke-width: 2.400; }
+  .node.extra:not(.live) .pool { opacity: .5; filter: saturate(.45); }
+  .live .pool .front { animation: swell 3.200s linear infinite; }
+  .live .pool .back { animation: swell 5s linear infinite reverse; }
+  @keyframes swell { to { transform: translateX(26px); } }
   .node.extra small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .house { position: absolute; left: 50%; top: 69.700%; transform: translate(-50%, -50%); display: grid; justify-items: center; text-align: center; }
   .house svg { width: 22px; height: 22px; color: var(--home); }
@@ -655,7 +673,7 @@ const ENERGY_STYLE = `
     .cash { padding-left: 8px; padding-right: 8px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .on.dots { animation: none; }
+    .on.dots, .live .pool path { animation: none; }
     .ring, .array i::before { transition: none !important; }
   }
 `;
@@ -907,7 +925,13 @@ class EnergiaCard extends HTMLElement {
     if (!device) return;
     $(".node.extra").classList.toggle("live", on);
     $(".node.extra").dataset.entity = device.entity;
-    $(".node.extra ha-icon").setAttribute("icon", device.icon || "mdi:power-plug");
+    const water = device.bubble === "pool";
+    const badge = $(".node.extra i");
+    if (badge.classList.contains("water") !== water) {
+      badge.classList.toggle("water", water);
+      badge.innerHTML = water ? POOL_ART : "<ha-icon></ha-icon>";
+    }
+    badge.querySelector("ha-icon")?.setAttribute("icon", device.icon || "mdi:power-plug");
     $(".node.extra b").textContent = this._watts(watts);
     $(".node.extra small").textContent = this._deviceName(device);
   }

@@ -188,6 +188,18 @@ const CONFIG = {
   assert.equal(await text(".devices"), "SAI\n145 W");
   assert.deepEqual(await flowing(), ["solar-home", "solar-grid"]);
   await shot("bola-parada.png");
+  // Con «pool» la bola es una piscina: el agua solo se mueve con el motor en marcha.
+  const pool = { devices: [{ ...CONFIG.devices[0], bubble: "pool" }] };
+  const waves = () => page.evaluate(() => getComputedStyle(document.querySelector("energia-card").shadowRoot.querySelector(".pool .front")).animationName);
+  await show({}, pool);
+  assert.equal(await waves(), "swell");
+  assert.equal(await page.locator("energia-card .node.extra ha-icon").count(), 0);
+  assert.deepEqual(await cut(), []);
+  await shot("piscina.png");
+  if (shots) await page.locator("energia-card .stage").screenshot({ path: path.join(shots, "piscina-cerca.png") });
+  await show({ "switch.piscina": "off" }, pool);
+  assert.equal(await waves(), "none");
+  if (shots) await page.locator("energia-card .stage").screenshot({ path: path.join(shots, "piscina-parada.png") });
   await show({ "switch.piscina": "unavailable" }, bubble);
   assert.equal(await text(".node.extra b"), "—");
   await show();
@@ -202,6 +214,9 @@ const CONFIG = {
   await show({ "sensor.piscina": 1626 }, bubble);
   assert.deepEqual(await cut(), []);
   await shot("bola-estrecha.png");
+  await show({}, pool);
+  assert.deepEqual(await cut(), []);
+  if (shots) await page.locator("energia-card .stage").screenshot({ path: path.join(shots, "piscina-estrecha.png") });
 
   await assert.rejects(page.evaluate(() => document.createElement("energia-card").setConfig({})), /solar/);
   assert.deepEqual(errors, []);
