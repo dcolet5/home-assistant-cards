@@ -119,6 +119,25 @@ const CONFIG = {
   assert.equal(await text(".panels .state"), "Panel 7 rinde poco");
   await shot("mixto.png");
 
+  // Cada cable entra en el tramo del anillo de su color, sea cual sea el reparto.
+  for (const percent of [2, 13, 22, 23, 50, 77, 78, 95, 98]) {
+    await show({ "sensor.solar": percent * 20, "sensor.casa": 2000, "sensor.compra": 2000 - percent * 20, "sensor.venta": 0 });
+    const inside = await page.evaluate(() => {
+      const root = document.querySelector("energia-card").shadowRoot;
+      return [["solar-home", ".ring.s"], ["grid-home", ".ring.g"]].map(([wire, ring]) => {
+        const path = root.querySelector(`.flow.${wire}`);
+        const end = path.getPointAtLength(path.getTotalLength());
+        const turn = Math.atan2(end.x - 174, 152 - end.y) / (2 * Math.PI);
+        const { strokeDasharray, strokeDashoffset } = root.querySelector(ring).style;
+        const [dash, gap] = strokeDasharray.split(/[ ,]+/).map(parseFloat);
+        const total = dash + gap;
+        return (((turn * total + parseFloat(strokeDashoffset)) % total) + total) % total < dash;
+      });
+    });
+    assert.deepEqual(inside, [true, true], `${percent} % solar`);
+    if ([13, 95].includes(percent)) await shot(`anillo-${percent}.png`);
+  }
+
   // Noche: sin producción no hay avisos de paneles.
   await page.clock.setFixedTime(new Date("2026-06-15T04:30:00Z"));
   const night = Object.fromEntries(PANELS.map((id) => [id, 0]));

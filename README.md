@@ -97,7 +97,7 @@ Hace falta al menos una de estas: `pump`, `temperature`, `ph` u `hours`. Lo que 
 Las capturas usan datos de ejemplo.
 
 - Los puntos van de donde sale la energía a donde llega, más deprisa cuanta más pasa.
-- El anillo de la casa muestra qué parte del consumo cubre el sol (ámbar) y cuál la red (azul).
+- El anillo de la casa muestra qué parte del consumo cubre el sol (ámbar) y cuál la red (azul). Cada línea entra en el tramo de su color.
 - Curva del día de placas y casa, con las estadísticas de Home Assistant. Si no las hay, no aparece.
 - Una barra por panel. Avisa si uno no da datos o ha producido menos de la mitad que los demás.
 - Dinero compensado, pagado y balance, con la fecha desde la que cuentan.

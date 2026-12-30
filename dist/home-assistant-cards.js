@@ -1,7 +1,7 @@
 /* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card y salud-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "12.0.0";
+const VERSION = "12.1.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -533,6 +533,8 @@ if (!customElements.get("piscina-card")) {
 /* ---------------------------------------------------------------- energia-card */
 
 const RING = 2 * Math.PI * 58;
+// Punto del anillo (en vueltas desde arriba) donde llega cada cable: placas a la izquierda, red a la derecha.
+const RING_ENTRY = 40 / 360;
 // Por debajo de estos vatios se considera que no pasa energía.
 const IDLE_W = 10;
 const CHART_MS = 5 * 60000;
@@ -855,12 +857,16 @@ class EnergiaCard extends HTMLElement {
 
     const share = own !== null && house >= IDLE_W ? clamp(own / house, 0, 1) : null;
     const arc = (sel, part, offset) => {
-      $(sel).style.strokeDasharray = `${RING * part} ${RING}`;
+      $(sel).style.strokeDasharray = `${RING * part} ${RING * (1 - part)}`;
       $(sel).style.strokeDashoffset = -RING * offset;
       $(sel).style.opacity = part > 0.005 ? 1 : 0;
     };
-    arc(".ring.s", share ?? 0, 0);
-    arc(".ring.g", share === null ? 0 : 1 - share, share ?? 0);
+    // Cada color cubre siempre la entrada de su cable; si es un tramo corto, se centra en ella.
+    const sun = share ?? 0;
+    const net = share === null ? 0 : 1 - share;
+    const border = Math.min(0, sun / 2 - RING_ENTRY) + Math.max(0, RING_ENTRY - net / 2);
+    arc(".ring.s", sun, border - sun);
+    arc(".ring.g", net, border);
     $(".share").hidden = share === null;
     $(".share").textContent = `${this._format((share ?? 0) * 100, 0)} % solar`;
 
