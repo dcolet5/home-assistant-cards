@@ -1,7 +1,7 @@
 /* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card y salud-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "12.1.0";
+const VERSION = "12.2.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -548,7 +548,7 @@ const energyIcon = (key) => `<svg viewBox="0 0 24 24" fill="none" stroke="curren
 const ENERGY_STYLE = `
   :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
     --bg: linear-gradient(160deg, #1b2a3f, #131e2e);
-    --solar: #fbbf24; --grid: #38bdf8; --home: #e2e8f0; --good: #6ee7b7; --warn: #fb923c; }
+    --solar: #fbbf24; --grid: #38bdf8; --home: #e2e8f0; --extra: #2dd4bf; --good: #6ee7b7; --warn: #fb923c; }
   ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--home); outline-offset: 2px; border-radius: 14px; }
@@ -575,7 +575,7 @@ const ENERGY_STYLE = `
   .on.dots.mid { animation-duration: 1.700s; }
   .on.dots.high { animation-duration: 1s; }
   @keyframes travel { to { stroke-dashoffset: -50; } }
-  .solar-home, .solar-grid { stroke: var(--solar); } .grid-home { stroke: var(--grid); }
+  .solar-home, .solar-grid { stroke: var(--solar); } .grid-home { stroke: var(--grid); } .home-extra { stroke: var(--extra); }
   .dots { stroke: #fff; }
   .ring { fill: none; stroke-width: 10; }
   .ring.base { stroke: #ffffff1c; }
@@ -584,12 +584,16 @@ const ENERGY_STYLE = `
   .ring.s, .ring.g { transition: stroke-dasharray .9s ease-out, stroke-dashoffset .9s ease-out; }
 
   .node { position: absolute; top: 0; width: 27%; display: grid; justify-items: center; text-align: center; }
-  .node svg { box-sizing: border-box; width: 52px; height: 52px; padding: 13px; border-radius: 50%; color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, #162132); border: 2px solid color-mix(in srgb, var(--tone) 55%, transparent); transition: box-shadow .6s; }
-  .node.live svg { border-color: var(--tone); box-shadow: 0 0 18px color-mix(in srgb, var(--tone) 55%, transparent); }
+  .node svg, .node i { box-sizing: border-box; width: 52px; height: 52px; padding: 13px; border-radius: 50%; color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, #162132); border: 2px solid color-mix(in srgb, var(--tone) 55%, transparent); transition: box-shadow .6s; }
+  .node i { display: grid; place-items: center; --mdc-icon-size: 24px; }
+  .node.live svg, .node.live i { border-color: var(--tone); box-shadow: 0 0 18px color-mix(in srgb, var(--tone) 55%, transparent); }
   .node b { margin-top: 5px; font-size: 17px; line-height: 1.200; font-weight: 700; color: var(--tone); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .node small { font-size: 12px; color: var(--muted); }
   .node.solar { left: 0; --tone: var(--solar); }
   .node.grid { right: 0; --tone: var(--grid); }
+  .node.extra { right: 0; top: 56%; --tone: var(--extra); }
+  .node.extra:not(.live) { --tone: #94a3b8; }
+  .node.extra small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .house { position: absolute; left: 50%; top: 69.700%; transform: translate(-50%, -50%); display: grid; justify-items: center; text-align: center; }
   .house svg { width: 22px; height: 22px; color: var(--home); }
   .house b { font-size: 21px; line-height: 1.150; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -640,7 +644,9 @@ const ENERGY_STYLE = `
 
   @container (max-width: 335px) {
     .root { padding: 14px; }
-    .node svg { width: 42px; height: 42px; padding: 10px; }
+    .node svg, .node i { width: 42px; height: 42px; padding: 10px; }
+    .node i { --mdc-icon-size: 20px; }
+    .node.extra { top: 52%; }
     .node b { font-size: 14px; margin-top: 3px; }
     .house svg { width: 16px; height: 16px; }
     .house b { font-size: 15px; }
@@ -658,6 +664,7 @@ const WIRES = {
   "solar-home": "M76 34 C118 42 122 62 134 104",
   "solar-grid": "M76 24 C130 6 218 6 272 24",
   "grid-home": "M272 34 C230 42 226 62 214 104",
+  "home-extra": "M237 150 L290 147",
 };
 
 const ENERGY_TEMPLATE = () => `
@@ -670,13 +677,14 @@ const ENERGY_TEMPLATE = () => `
       </div>
       <div class="stage">
         <svg viewBox="0 0 348 218" aria-hidden="true">
-          ${Object.entries(WIRES).map(([key, d]) => `<path class="wire" data-wire="${key}" d="${d}"/><path class="flow ${key}" d="${d}"/><path class="dots ${key}" d="${d}" pathLength="100"/>`).join("")}
+          ${Object.entries(WIRES).map(([key, d]) => `<path class="wire" data-wire="${key}" d="${d}"/><path class="flow ${key}" d="${d}"/><path class="dots ${key}" d="${d}" pathLength="${key === "home-extra" ? 50 : 100}"/>`).join("")}
           <g transform="rotate(-90 174 152)">
             ${["base", "s", "g"].map((part) => `<circle class="ring ${part}" cx="174" cy="152" r="58"/>`).join("")}
           </g>
         </svg>
         <button class="node solar">${energyIcon("sun")}<b></b><small>Placas</small></button>
         <button class="node grid">${energyIcon("grid")}<b></b><small></small></button>
+        <button class="node extra" hidden><i><ha-icon></ha-icon></i><b></b><small></small></button>
         <button class="house">${energyIcon("home")}<b></b><small>Casa</small></button>
       </div>
       <div class="devices"></div>
@@ -732,6 +740,7 @@ class EnergiaCard extends HTMLElement {
     for (const item of [...this._config.panels, ...this._config.devices]) {
       if (!item?.entity) throw new Error("Cada panel y cada aparato necesita su entity");
     }
+    if (this._config.devices.filter((d) => d.bubble).length > 1) throw new Error("Solo un aparato puede llevar bubble");
     this._chart = null;
     this._chartAt = 0;
     this._render();
@@ -878,11 +887,37 @@ class EnergiaCard extends HTMLElement {
         : active(own) ? "La casa va solo con el sol" : "";
   }
 
+  // Algunos enchufes conservan el último consumo al apagarse: manda el interruptor.
+  _deviceWatts(device) {
+    const power = device.switch ? this._hass.states[device.switch]?.state : "on";
+    return power === "on" ? this._read(device.entity) : power === "off" ? 0 : null;
+  }
+
+  // El aparato con «bubble» tiene su propia bola, siempre a la vista aunque esté parado.
+  _renderBubble($) {
+    const device = this._config.devices.find((d) => d.bubble);
+    const watts = device ? this._deviceWatts(device) : null;
+    const on = watts !== null && watts >= IDLE_W;
+    $(".node.extra").hidden = !device;
+    $('[data-wire="home-extra"]').style.display = device ? "" : "none";
+    $(".flow.home-extra").classList.toggle("on", on);
+    $(".dots.home-extra").classList.toggle("on", on);
+    $(".dots.home-extra").classList.toggle("mid", watts >= 500 && watts < 2000);
+    $(".dots.home-extra").classList.toggle("high", watts >= 2000);
+    if (!device) return;
+    $(".node.extra").classList.toggle("live", on);
+    $(".node.extra").dataset.entity = device.entity;
+    $(".node.extra ha-icon").setAttribute("icon", device.icon || "mdi:power-plug");
+    $(".node.extra b").textContent = this._watts(watts);
+    $(".node.extra small").textContent = this._deviceName(device);
+  }
+
+  _deviceName(device) { return device.name || this._hass.states[device.entity]?.attributes?.friendly_name || device.entity; }
+
   _renderDevices($) {
-    const rows = this._config.devices.flatMap((device) => {
-      // Algunos enchufes conservan el último consumo al apagarse: manda el interruptor.
-      if (device.switch && this._hass.states[device.switch]?.state !== "on") return [];
-      const watts = this._read(device.entity);
+    this._renderBubble($);
+    const rows = this._config.devices.filter((d) => !d.bubble).flatMap((device) => {
+      const watts = this._deviceWatts(device);
       return watts !== null && watts >= 1 ? [{ device, watts }] : [];
     });
     $(".devices").hidden = !rows.length;
@@ -896,7 +931,7 @@ class EnergiaCard extends HTMLElement {
         const symbol = document.createElement("ha-icon");
         symbol.setAttribute("icon", device.icon || "mdi:power-plug");
         const name = document.createElement("span");
-        name.textContent = device.name || this._hass.states[device.entity]?.attributes?.friendly_name || device.entity;
+        name.textContent = this._deviceName(device);
         button.append(symbol, name, document.createElement("b"));
         return button;
       }));

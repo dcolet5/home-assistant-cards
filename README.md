@@ -124,6 +124,7 @@ devices:
     name: Piscina
     icon: mdi:pool
     switch: switch.piscina_motor
+    bubble: true
 ```
 
 | Opción | Qué es |
@@ -136,7 +137,7 @@ devices:
 | `yesterday` / `week` | Energía de ayer y de la semana. Con sensores de Enphase llamados `…today_s_energy_production` se calculan solas |
 | `earned` / `paid` | Dinero compensado y pagado, en euros |
 | `fossil` | Porcentaje fósil de la red, por ejemplo de Electricity Maps |
-| `devices` | Aparatos con su consumo: `entity`, `name`, `icon` y `switch`. Con `switch`, el aparato solo sale si está encendido. Se añade en YAML |
+| `devices` | Aparatos con su consumo: `entity`, `name`, `icon` y `switch`. Con `switch`, el aparato solo sale si está encendido. Con `bubble: true`, uno de ellos tiene su propia bola unida a la casa, siempre a la vista. Se añade en YAML |
 
 Acepta sensores en W o kW y en Wh o kWh.
 

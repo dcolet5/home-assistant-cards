@@ -171,11 +171,37 @@ const CONFIG = {
   for (const sel of [".devices", ".today", ".panels", ".cash"]) assert.ok(await hidden(sel), sel);
   assert.equal(await page.evaluate(() => window.pwn), undefined);
 
+  // Un aparato con bola propia: sale de la lista, sigue a la vista parado y no enseña el último consumo guardado.
+  const bubble = { devices: [{ ...CONFIG.devices[0], bubble: true }, CONFIG.devices[1]] };
+  await show({}, bubble);
+  assert.equal(await text(".node.extra b"), "626 W");
+  assert.equal(await text(".node.extra small"), "Piscina");
+  assert.equal((await page.locator("energia-card .node.extra i").boundingBox()).width, (await page.locator("energia-card .node.solar svg").boundingBox()).width);
+  assert.ok(await hidden(".devices"));
+  assert.deepEqual(await flowing(), ["solar-home", "solar-grid", "home-extra"]);
+  assert.deepEqual(await cut(), []);
+  await page.locator("energia-card .node.extra").click();
+  assert.deepEqual(await page.evaluate(() => window.info), ["sensor.piscina"]);
+  await shot("bola.png");
+  await show({ "switch.piscina": "off", "sensor.sai": 145 }, bubble);
+  assert.equal(await text(".node.extra b"), "0 W");
+  assert.equal(await text(".devices"), "SAI\n145 W");
+  assert.deepEqual(await flowing(), ["solar-home", "solar-grid"]);
+  await shot("bola-parada.png");
+  await show({ "switch.piscina": "unavailable" }, bubble);
+  assert.equal(await text(".node.extra b"), "—");
+  await show();
+  assert.ok(await hidden(".node.extra"));
+  await assert.rejects(show({}, { devices: CONFIG.devices.map((d) => ({ ...d, bubble: true })) }), /bubble/);
+
   // Móvil estrecho.
   await page.setViewportSize({ width: 320, height: 1000 });
   await show({ "sensor.solar": 920, "sensor.casa": 12350, "sensor.compra": 11430, "sensor.venta": 0, "sensor.sai": 145 });
   assert.deepEqual(await cut(), []);
   await shot("estrecha.png");
+  await show({ "sensor.piscina": 1626 }, bubble);
+  assert.deepEqual(await cut(), []);
+  await shot("bola-estrecha.png");
 
   await assert.rejects(page.evaluate(() => document.createElement("energia-card").setConfig({})), /solar/);
   assert.deepEqual(errors, []);
