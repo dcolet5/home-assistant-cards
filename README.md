@@ -11,6 +11,7 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 - [Día a día](#día-a-día): qué basura toca, la lista de la compra y quién está en casa.
 - [Alarma](#alarma): si está puesta, activarla y desactivarla, puertas y sensores, y las últimas 24 horas.
 - [Salud de la casa](#salud-de-la-casa): aparatos sin conexión, sensores parados, pilas bajas y actualizaciones.
+- [Internet y wifi](#internet-y-wifi): si hay Internet, qué zonas de wifi responden y un QR para las visitas.
 
 ## Instalación
 
@@ -426,6 +427,46 @@ ignore_integrations:
 
 Un aparato cuenta como caído cuando le falta el 80 % de sus datos o más.
 
+## Internet y wifi
+
+| Todo bien | Zonas caídas | Sin Internet |
+|---|---|---|
+| ![Tarjeta de wifi con todo conectado](docs/wifi-bien.png) | ![Tarjeta de wifi con dos zonas que no responden](docs/wifi-zonas.png) | ![Tarjeta de wifi sin Internet](docs/wifi-sin-internet.png) |
+
+Las capturas usan datos de ejemplo.
+
+- El camino de Internet al router y al wifi, con puntos que corren mientras hay conexión.
+- Cada zona dice si responde y en cuánto tiempo, con sus cortes de las últimas 24 horas.
+- **Compartir el wifi** enseña un código QR. Lleva la clave, así que solo sale al pedirlo y se esconde al minuto.
+- Un sensor sin datos se dice; no se da por conectado.
+
+### Configuración
+
+```yaml
+type: custom:wifi-card
+internet: binary_sensor.conexion_a_internet
+router: binary_sensor.router
+zones:
+  - entity: binary_sensor.wifi_salon
+    name: Salón
+  - entity: binary_sensor.wifi_jardin
+    name: Jardín
+devices:
+  - binary_sensor.antena_zigbee
+qr: image.wifi
+```
+
+| Opción | Qué es |
+|---|---|
+| `internet` | Sensor que dice si hay Internet |
+| `router` | Sensor de conexión del router |
+| `zones` | Puntos de wifi. Hace falta `router` o al menos una zona |
+| `devices` | Otros aparatos de la red |
+| `qr` | Entidad `image` con el código QR del wifi |
+| `name` | Título de la tarjeta |
+
+Sirven los sensores de conexión de integraciones como Uptime Kuma o Ping.
+
 ## Pruebas
 
 Con [Playwright](https://playwright.dev) instalado:
@@ -440,6 +481,7 @@ node test/luces-card.test.cjs
 node test/dia-card.test.cjs
 node test/alarma-card.test.cjs
 node test/salud-card.test.cjs
+node test/wifi-card.test.cjs
 ```
 
 ## Licencia

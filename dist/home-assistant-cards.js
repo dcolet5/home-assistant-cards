@@ -1,7 +1,7 @@
-/* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card y salud-card
+/* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card, salud-card y wifi-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "12.5.0";
+const VERSION = "13.0.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -4242,4 +4242,291 @@ if (!customElements.get("salud-card")) {
     documentationURL: "https://github.com/dcolet5/home-assistant-cards",
   });
   console.info(`salud-card ${VERSION}`);
+}
+
+/* ------------------------------------------------------------------ wifi-card */
+
+const WIFI_EVERY_MS = 5 * 60000;
+const WIFI_QR_MS = 60000;
+const WIFI_UP = ["on", "up", "home", "connected", "online"];
+const WIFI_DOWN = ["off", "down", "not_home", "disconnected", "offline"];
+const WIFI_ICONS = {
+  internet: '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/>',
+  router: '<rect x="3.500" y="13" width="17" height="6.500" rx="2"/><path d="M7.500 16.300v.1M11 16.300v.1M16.500 13V9M13.300 7.200a4.500 4.500 0 0 1 6.400 0M11.300 4.800a7.500 7.500 0 0 1 10.400 0"/>',
+  wifi: '<path d="M3 9.500a13 13 0 0 1 18 0M6 13a8.500 8.500 0 0 1 12 0M9 16.300a4.300 4.300 0 0 1 6 0M12 19.300v.1"/>',
+  device: '<rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9.500 2.500V5M14.500 2.500V5M9.500 19v2.500M14.500 19v2.500M2.500 9.500H5M2.500 14.500H5M19 9.500h2.500M19 14.500h2.500"/>',
+  qr: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.500v2.500H14zM20 14v.1M20 17v3h-3M14 20v.1"/>',
+};
+
+const WIFI_STYLE = `
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+    --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --ok: #34d399; --warn: #fbbf24; --blue: #38bdf8; --off: #64748b; }
+  ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 10px; }
+  svg { display: block; }
+  .root { height: 100%; box-sizing: border-box; align-content: start; padding: 16px; border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14;
+    background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+  .name { font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .summary { color: var(--muted); }
+  .summary.warn { color: var(--warn); font-weight: 600; }
+
+  .path { display: flex; align-items: flex-start; padding: 6px 4px 0; }
+  .node { flex: none; width: 82px; text-align: center; --tone: var(--off); }
+  .node.up { --tone: var(--blue); } .node.part, .node.down { --tone: var(--warn); }
+  .node svg { box-sizing: border-box; width: 54px; height: 54px; margin: 0 auto 6px; padding: 13px; border-radius: 50%; border: 2px solid var(--tone); color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 13%, transparent); }
+  .node.up svg { box-shadow: 0 0 16px color-mix(in srgb, var(--tone) 35%, transparent); }
+  .node b { display: block; font-weight: 700; }
+  .node small { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .link { flex: 1 1 0; min-width: 0; height: 4px; margin: 25px -10px 0; border-radius: 2px; background: repeating-linear-gradient(90deg, #ffffff30 0 5px, transparent 5px 11px); }
+  .link.up { position: relative; overflow: hidden; background: color-mix(in srgb, var(--blue) 55%, transparent); }
+  .link.up::after { content: ""; position: absolute; inset: 0; width: 200%; background: radial-gradient(circle, #fff 0 2px, transparent 2.500px) 0 0 / 26px 4px; animation: hop 1.300s linear infinite; }
+  @keyframes hop { from { transform: translateX(-26px); } to { transform: none; } }
+
+  .panel { padding: 11px 13px 5px; border-radius: 14px; background: var(--panel); min-width: 0; }
+  .top { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--muted); }
+  .row { display: grid; grid-template-columns: 22px minmax(0, 1fr) 84px 82px; align-items: center; gap: 10px; width: 100%; padding: 8px 0; --tone: var(--off); }
+  .row + .row { border-top: 1px solid #ffffff12; }
+  .row.up { --tone: var(--ok); } .row.down { --tone: var(--warn); }
+  .row svg { width: 22px; height: 22px; color: var(--tone); }
+  .row span { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row b { text-align: right; font-size: 13px; font-weight: 600; color: var(--tone); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .strip { position: relative; height: 8px; border-radius: 4px; overflow: hidden; background: #ffffff1c; }
+  .strip i { position: absolute; top: 0; bottom: 0; }
+  .strip .up { background: var(--ok); } .strip .down { background: var(--warn); opacity: .75; }
+
+  .share { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; box-sizing: border-box; padding: 11px; border-radius: 14px; background: var(--panel); font-weight: 600; }
+  .share svg { width: 20px; height: 20px; color: var(--blue); }
+  .code { justify-self: center; display: grid; justify-items: center; gap: 8px; font-size: 13px; color: var(--muted); text-align: center; }
+  .code img { display: block; width: 190px; height: 190px; padding: 12px; border-radius: 16px; background: #fff; object-fit: contain; image-rendering: pixelated; }
+  [hidden] { display: none !important; }
+  @container (max-width: 335px) {
+    .root { padding: 14px; }
+    .node { width: 72px; }
+    .row { grid-template-columns: 22px minmax(0, 1fr) auto; gap: 7px 9px; }
+    .strip { grid-area: 2 / 1 / auto / -1; }
+  }
+  @media (prefers-reduced-motion: reduce) { .link.up::after { animation: none; } }
+`;
+
+const WIFI_TEMPLATE = `
+  <style>${WIFI_STYLE}</style>
+  <ha-card>
+    <div class="root">
+      <div><div class="name"></div><div class="summary" aria-live="polite"></div></div>
+      <div class="path">
+        <button class="node internet">${plainIcon(WIFI_ICONS.internet)}<b>Internet</b><small></small></button><div class="link first"></div>
+        <button class="node router">${plainIcon(WIFI_ICONS.router)}<b>Router</b><small></small></button><div class="link second"></div>
+        <div class="node zones">${plainIcon(WIFI_ICONS.wifi)}<b>Wifi</b><small></small></div>
+      </div>
+      <div class="panel wifi"><div class="top"><span>Zonas</span><span>Últimas 24 horas</span></div><div class="rows"></div></div>
+      <div class="panel devices"><div class="top"><span>Aparatos</span><span>Últimas 24 horas</span></div><div class="rows"></div></div>
+      <button class="share">${plainIcon(WIFI_ICONS.qr)}<span></span></button>
+      <div class="code" hidden><img alt="Código QR del wifi"><span>Apunta con la cámara del móvil para conectarte</span></div>
+    </div>
+  </ha-card>
+`;
+
+class WifiCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = WIFI_TEMPLATE;
+    this._days = {};
+    this.shadowRoot.addEventListener("click", (ev) => {
+      const button = ev.target.closest?.("button");
+      if (!button) return;
+      if (button.classList.contains("share")) this._share(!this._sharing);
+      else if (button.dataset.entity) this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: button.dataset.entity } }));
+    });
+  }
+
+  setConfig(config) {
+    const list = (key) => {
+      const items = (config?.[key] ?? []).map((i) => (typeof i === "string" ? { entity: i } : i));
+      if (items.some((i) => !String(i?.entity ?? "").includes("."))) throw new Error(`Cada elemento de ${key} necesita entity`);
+      return items;
+    };
+    const [zones, devices] = [list("zones"), list("devices")];
+    if (!config?.router && !zones.length) throw new Error("Indica al menos router o zones");
+    if (config.qr && !String(config.qr).startsWith("image.")) throw new Error("qr tiene que ser una entidad image");
+    this._config = { name: "Internet y wifi", ...config, zones, devices };
+    this._loadedAt = 0;
+    this._share(false);
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._load();
+    this._render();
+  }
+
+  connectedCallback() {
+    this._timer = setInterval(() => { this._load(); this._render(); }, 60000);
+    this._load();
+    this._render();
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    this._share(false);
+  }
+
+  getCardSize() { return 7; }
+  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+
+  static getStubConfig(hass) {
+    const ids = Object.keys(hass?.states ?? {}).filter((id) => id.startsWith("binary_sensor.") && hass.states[id].attributes?.device_class === "connectivity");
+    return { router: ids.find((id) => /router/.test(id)) ?? "", zones: ids.filter((id) => !/router/.test(id)).slice(0, 4).map((entity) => ({ entity })) };
+  }
+
+  static getConfigForm() {
+    const labels = { name: "Nombre", internet: "Hay Internet (sensor de conexión)", router: "Router", zones: "Zonas de wifi", devices: "Otros aparatos de la red", qr: "Código QR del wifi" };
+    const list = (name) => ({ name, selector: { object: { multiple: true, label_field: "name", description_field: "entity", fields: {
+      entity: { label: "Sensor de conexión", required: true, selector: { entity: {} } }, name: { label: "Nombre", selector: { text: {} } },
+    } } } });
+    return {
+      schema: [{ name: "name", selector: { text: {} } }, { name: "internet", selector: { entity: {} } }, { name: "router", selector: { entity: {} } },
+        list("zones"), list("devices"), { name: "qr", selector: { entity: { filter: { domain: "image" } } } }],
+      computeLabel: (field) => labels[field.name] ?? field.name,
+    };
+  }
+
+  _kind(state) { return WIFI_UP.includes(state) ? "up" : WIFI_DOWN.includes(state) ? "down" : "none"; }
+
+  _read(item) {
+    const stateObj = this._hass.states[item.entity];
+    const attr = stateObj?.attributes ?? {};
+    const kind = this._kind(stateObj?.state);
+    const ms = Number(attr.monitor_response_time ?? attr.round_trip_time_avg ?? NaN);
+    return { entity: item.entity, name: item.name || attr.friendly_name || item.entity, kind, text: kind === "down" ? "No responde" : kind === "none" ? "Sin datos" : ms >= 0 ? (ms < 1 ? "< 1 ms" : `${formatNumber(this._hass, ms, 0)} ms`) : "Responde" };
+  }
+
+  // El código lleva la clave del wifi: solo se enseña al pedirlo y se esconde solo.
+  _share(on) {
+    clearTimeout(this._shareTimer);
+    this._sharing = on;
+    if (on) this._shareTimer = setTimeout(() => this._share(false), WIFI_QR_MS);
+    this._render();
+  }
+
+  async _load() {
+    if (!this._config || !this.isConnected || !this._hass?.callWS || Date.now() - (this._loadedAt || 0) < WIFI_EVERY_MS) return;
+    const ids = [...this._config.zones, ...this._config.devices].map((i) => i.entity);
+    if (!ids.length) return;
+    const now = Date.now();
+    this._loadedAt = now;
+    try {
+      const history = await this._hass.callWS({
+        type: "history/history_during_period", start_time: new Date(now - DAY_MS).toISOString(), end_time: new Date(now).toISOString(),
+        entity_ids: [...new Set(ids)], minimal_response: true, no_attributes: true, significant_changes_only: false,
+      });
+      this._days = Object.fromEntries(Object.entries(history ?? {}).map(([id, rows]) => [id, this._parts(rows, now)]));
+    } catch {
+      this._loadedAt = now - WIFI_EVERY_MS + 60000;
+    }
+    this._render();
+  }
+
+  // Los ratos sin datos quedan vacíos; los tramos iguales seguidos se pintan juntos.
+  _parts(rows, now) {
+    const start = now - DAY_MS;
+    const parts = [];
+    rows.forEach((row, i) => {
+      const kind = this._kind(row.s);
+      const from = Math.max((row.lc ?? row.lu) * 1000, start);
+      const to = i + 1 < rows.length ? (rows[i + 1].lc ?? rows[i + 1].lu) * 1000 : now;
+      const last = parts[parts.length - 1];
+      if (kind === "none" || to <= from) return;
+      if (last?.kind === kind && from - last.to < 10 * 60000) last.to = to;
+      else parts.push({ kind, from, to });
+    });
+    return parts.map(({ kind, from, to }) => ({ kind, left: ((from - start) / DAY_MS) * 100, width: ((to - from) / DAY_MS) * 100 }));
+  }
+
+  _rows(box, items, icon) {
+    box.hidden = !items.length;
+    const rows = box.querySelector(".rows");
+    if (rows.children.length !== items.length) {
+      rows.replaceChildren(...items.map(() => {
+        const row = document.createElement("button");
+        row.innerHTML = `${plainIcon(WIFI_ICONS[icon])}<span></span><div class="strip"></div><b></b>`;
+        return row;
+      }));
+    }
+    items.forEach((item, i) => {
+      const row = rows.children[i];
+      row.className = `row ${item.kind}`;
+      row.dataset.entity = item.entity;
+      row.querySelector("span").textContent = item.name;
+      row.querySelector("b").textContent = item.text;
+      row.querySelector(".strip").replaceChildren(...(this._days[item.entity] ?? []).map((part) => {
+        const el = document.createElement("i");
+        el.className = part.kind;
+        el.style.left = `${part.left}%`;
+        el.style.width = `${part.width}%`;
+        return el;
+      }));
+    });
+  }
+
+  _render() {
+    if (!this._config || !this._hass) return;
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    const c = this._config;
+    const zones = c.zones.map((z) => this._read(z));
+    const up = zones.filter((z) => z.kind === "up").length;
+    const down = zones.filter((z) => z.kind === "down").length;
+    const internet = c.internet ? this._read({ entity: c.internet }) : null;
+    const router = c.router ? this._read({ entity: c.router }) : null;
+    const wifi = !zones.length ? null : up === zones.length ? "up" : up ? "part" : down ? "down" : "none";
+
+    $(".name").textContent = c.name;
+    const problem = internet?.kind === "down" ? "Sin Internet" : router?.kind === "down" ? "El router no responde"
+      : down ? (down === 1 ? `${zones.find((z) => z.kind === "down").name} no responde` : `${down} zonas no responden`) : "";
+    const unknown = [internet, router, ...zones].some((i) => i?.kind === "none");
+    $(".summary").textContent = problem || (unknown ? "Faltan datos" : "Todo conectado");
+    $(".summary").classList.toggle("warn", Boolean(problem));
+
+    for (const [key, item] of Object.entries({ internet, router })) {
+      const node = $(`.node.${key}`);
+      node.hidden = !item;
+      if (!item) continue;
+      node.className = `node ${key} ${item.kind}`;
+      node.dataset.entity = item.entity;
+      node.querySelector("small").textContent = key === "internet" && item.kind === "up" ? "Funciona" : item.text;
+    }
+    $(".node.zones").hidden = !wifi;
+    $(".node.zones").className = `node zones ${wifi ?? ""}`;
+    $(".node.zones small").textContent = `${up} de ${zones.length}`;
+    $(".link.first").hidden = !internet || !(router || wifi);
+    $(".link.first").classList.toggle("up", internet?.kind === "up" && router?.kind !== "down");
+    $(".link.second").hidden = !router || !wifi;
+    $(".link.second").classList.toggle("up", router?.kind === "up" && up > 0);
+
+    this._rows($(".wifi"), zones, "wifi");
+    this._rows($(".devices"), c.devices.map((d) => this._read(d)), "device");
+
+    const picture = c.qr ? this._hass.states[c.qr]?.attributes?.entity_picture : null;
+    const open = Boolean(this._sharing && picture);
+    $(".share").hidden = !picture;
+    $(".share span").textContent = open ? "Esconder el código" : "Compartir el wifi";
+    $(".code").hidden = !open;
+    const img = $(".code img");
+    if (!open) img.removeAttribute("src");
+    else if (img.getAttribute("src") !== picture) img.src = picture;
+  }
+}
+
+if (!customElements.get("wifi-card")) {
+  customElements.define("wifi-card", WifiCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "wifi-card",
+    name: "Internet y wifi",
+    description: "Internet, router, zonas de wifi, aparatos de la red y un QR para las visitas.",
+    documentationURL: "https://github.com/dcolet5/home-assistant-cards",
+  });
+  console.info(`wifi-card ${VERSION}`);
 }
