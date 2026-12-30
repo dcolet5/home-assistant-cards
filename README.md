@@ -9,6 +9,7 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 - [Climatización](#climatización): calefacción y aire acondicionado, con el objetivo, los modos y el día.
 - [Luces](#luces): todas por zonas, con intensidad y un botón para apagarlas.
 - [Día a día](#día-a-día): qué basura toca, la lista de la compra y quién está en casa.
+- [Alarma](#alarma): si está puesta, activarla y desactivarla, puertas y sensores, y las últimas 24 horas.
 
 ## Instalación
 
@@ -344,6 +345,43 @@ Hace falta al menos una de estas tres: `bins`, `list` o `people`.
 
 El título de cada evento del calendario dice qué cubo toca. Para dos a la vez, sepáralos con una barra: `Envases / orgánica`. Los colores salen solos: envases en amarillo, orgánica en marrón, papel en azul, vidrio en verde y lo demás en gris.
 
+## Alarma
+
+| Desactivada | Activada | Ha saltado |
+|---|---|---|
+| ![Tarjeta de alarma desactivada con una ventana abierta](docs/alarma-desactivada.png) | ![Tarjeta de alarma activada](docs/alarma-activada.png) | ![Tarjeta de alarma que ha saltado](docs/alarma-saltada.png) |
+
+Las capturas usan datos de ejemplo.
+
+- Solo salen los modos que admite tu alarma: fuera, en casa, noche o vacaciones.
+- Si la alarma pide código, aparece un teclado. Si no lo pide, desactivar necesita dos toques seguidos.
+- El código no se guarda ni se enseña.
+- Si la alarma no cambia después de pedírselo, lo dice.
+- Con [Alarmo](https://github.com/nielsfaber/alarmo), dice qué está abierto, qué sensor la ha hecho saltar, cuánto falta para que se active y qué sensores no puede vigilar porque están sin conexión.
+
+### Configuración
+
+```yaml
+type: custom:alarma-card
+entity: alarm_control_panel.alarmo
+sensors:
+  - entity: binary_sensor.puerta_principal
+    name: Puerta principal
+  - binary_sensor.ventana_cocina
+events:
+  - entity: binary_sensor.camara_entrada_persona
+    name: Persona en la entrada
+```
+
+| Opción | Por defecto | Qué es |
+|---|---|---|
+| `entity` | | La alarma. Obligatoria |
+| `sensors` | | Puertas, ventanas, cerraduras y movimiento, siempre a la vista |
+| `events` | | Sensores que solo salen en las últimas 24 horas, como los de las cámaras |
+| `log` | `true` | Mostrar las últimas 24 horas |
+
+La tarjeta enseña y maneja una alarma que ya tengas. No vigila por su cuenta.
+
 ## Pruebas
 
 Con [Playwright](https://playwright.dev) instalado:
@@ -356,6 +394,7 @@ node test/camaras-card.test.cjs
 node test/clima-card.test.cjs
 node test/luces-card.test.cjs
 node test/dia-card.test.cjs
+node test/alarma-card.test.cjs
 ```
 
 ## Licencia

@@ -1,7 +1,7 @@
-/* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card y dia-card
+/* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card y alarma-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "10.0.0";
+const VERSION = "11.0.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -3337,4 +3337,488 @@ if (!customElements.get("dia-card")) {
     documentationURL: "https://github.com/dcolet5/home-assistant-cards",
   });
   console.info(`dia-card ${VERSION}`);
+}
+
+/* ---------------------------------------------------------------- alarma-card */
+
+const ALARM_WAIT_MS = 8000;
+const ALARM_CONFIRM_MS = 4000;
+const ALARM_LOG_MS = 5 * 60000;
+const ALARM_ICONS = {
+  shield: '<path d="M12 3.200 19 6v5.500c0 4.300-2.900 7.600-7 9.300-4.100-1.700-7-5-7-9.300V6z"/>',
+  safe: '<path d="M12 3.200 19 6v5.500c0 4.300-2.900 7.600-7 9.300-4.100-1.700-7-5-7-9.300V6z"/><path d="m8.800 12 2.300 2.300 4.200-4.600"/>',
+  alert: '<path d="M12 3.200 19 6v5.500c0 4.300-2.900 7.600-7 9.300-4.100-1.700-7-5-7-9.300V6z"/><path d="M12 8v4.500M12 15.500v.1"/>',
+  door: '<path d="M6.500 20.500v-17h11v17M4 20.500h16M14 12v.1"/>',
+  motion: '<circle cx="12" cy="12" r="2"/><path d="M8 8a5.700 5.700 0 0 0 0 8M16 8a5.700 5.700 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/>',
+  lock: '<rect x="5.500" y="11" width="13" height="9" rx="2"/><path d="M8.500 11V8a3.500 3.500 0 0 1 7 0v3"/>',
+  back: '<path d="M9 6h11v12H9l-6-6zM12.500 9.500l5 5M17.500 9.500l-5 5"/>',
+};
+const ALARM_STATES = {
+  disarmed: ["Desactivada", "off"], armed_away: ["Activada · fuera", "armed"], armed_home: ["Activada · en casa", "armed"], armed_night: ["Activada · noche", "armed"],
+  armed_vacation: ["Activada · vacaciones", "armed"], armed_custom_bypass: ["Activada · a medida", "armed"],
+  arming: ["Activándose", "wait"], disarming: ["Desactivándose", "wait"], pending: ["Desactívala", "wait"], triggered: ["¡Ha saltado!", "alert"],
+};
+// Bit de supported_features, acción de Home Assistant, texto y dibujo.
+const ALARM_MODES = [
+  [2, "away", "Fuera", ALARM_ICONS.lock], [1, "home", "En casa", ENERGY_ICONS.home],
+  [4, "night", "Noche", '<path d="M19.500 14A8 8 0 0 1 10 4.500a8 8 0 1 0 9.500 9.500z"/>'],
+  [32, "vacation", "Vacaciones", ICONS.sun],
+];
+const OPENINGS = ["door", "window", "opening", "garage_door"];
+const MOVEMENTS = ["motion", "occupancy", "presence", "moving", "vibration", "sound"];
+
+const ALARM_STYLE = `
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+    --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --ok: #34d399; --warn: #fbbf24; --bad: #f87171; --blue: #38bdf8; }
+  ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  button:disabled { cursor: not-allowed; opacity: .4; }
+  svg { display: block; }
+  .root { height: 100%; box-sizing: border-box; align-content: start; padding: 16px; border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14;
+    background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; --tone: #94a3b8; }
+  .root.armed { --tone: var(--ok); } .root.wait { --tone: var(--warn); } .root.alert { --tone: var(--bad); }
+  .root.alert { box-shadow: inset 0 0 0 2px var(--bad); }
+  .hero { display: flex; align-items: center; gap: 15px; width: 100%; }
+  .badge { position: relative; flex: none; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; color: var(--tone); background: color-mix(in srgb, var(--tone) 16%, transparent); transition: color .4s, background .4s; }
+  .badge svg { width: 36px; height: 36px; }
+  .badge::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--tone); opacity: 0; }
+  .armed .badge::after { animation: ring 4s ease-out infinite; }
+  .wait .badge::after { animation: ring 1.500s ease-out infinite; }
+  .alert .badge::after { animation: ring .9s ease-out infinite; }
+  .alert .badge { background: var(--bad); color: #fff; }
+  @keyframes ring { 0% { opacity: .7; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(1.220); } }
+  .texts { min-width: 0; flex: 1; }
+  .texts small, .texts b, .texts span { display: block; }
+  .texts small { font-size: 13px; color: var(--muted); }
+  .texts b { font-size: 21px; line-height: 1.200; overflow-wrap: anywhere; }
+  .armed .texts b, .wait .texts b, .alert .texts b { color: var(--tone); }
+  .texts span { font-size: 13px; color: var(--muted); }
+  .count { flex: none; font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--tone); }
+  .notice { padding: 10px 13px; border-radius: 12px; font-weight: 600; overflow-wrap: anywhere; color: var(--warn); background: color-mix(in srgb, var(--warn) 13%, transparent); }
+  .notice.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+  .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+  .modes button, .key { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; padding: 11px 8px; border-radius: 13px; background: #ffffff1a; font-weight: 600; transition: background .2s; }
+  .modes button svg { width: 20px; height: 20px; }
+  .modes button:not(:disabled):active, .key:active { background: #ffffff33; }
+  .modes .sure { background: var(--warn); color: #17222f; }
+
+  .pad { display: grid; gap: 8px; padding: 13px; border-radius: 15px; background: var(--panel); }
+  .pad p { display: flex; justify-content: space-between; gap: 10px; margin: 0; font-weight: 600; }
+  .pad p button { color: var(--blue); font-weight: 600; }
+  .code { min-height: 26px; text-align: center; font-size: 22px; line-height: 26px; letter-spacing: 7px; }
+  .keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .key { font-size: 18px; } .key svg { width: 22px; height: 22px; }
+  .key.go { background: var(--blue); color: #10202f; font-size: 15px; }
+  input { font: inherit; font-size: 16px; color: inherit; box-sizing: border-box; width: 100%; height: 42px; padding: 0 13px; border: 0; border-radius: 12px; background: #ffffff1a; }
+
+  .panel { padding: 4px 13px; border-radius: 15px; background: var(--panel); }
+  .row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 9px 0; }
+  .row + .row { border-top: 1px solid #ffffff12; }
+  .row svg { width: 21px; height: 21px; color: #94a3b8; }
+  .row b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row span { font-size: 13px; color: var(--muted); }
+  .row.on svg, .row.on span { color: var(--warn); } .row.on span { font-weight: 600; }
+  .row.gone { opacity: .55; }
+  h3 { margin: 0; font-size: 13px; font-weight: 400; color: var(--muted); }
+  .label { margin-bottom: -5px; }
+  .log { display: grid; gap: 8px; }
+  .log div div { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; padding: 3px 0; }
+  .log time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .log span { overflow-wrap: anywhere; } .log .bad { color: var(--bad); font-weight: 600; }
+  [hidden] { display: none !important; }
+  @container (max-width: 335px) { .root { padding: 14px; } .badge { width: 54px; height: 54px; } .badge svg { width: 30px; height: 30px; } .texts b { font-size: 18px; } .hero { gap: 11px; } }
+  @media (prefers-reduced-motion: reduce) { .badge::after { animation: none !important; } }
+`;
+
+const ALARM_TEMPLATE = `
+  <style>${ALARM_STYLE}</style>
+  <ha-card>
+    <div class="root">
+      <button class="hero"><div class="badge"></div><div class="texts"><small></small><b></b><span></span></div><div class="count" hidden></div></button>
+      <div class="notice failed bad" role="alert" hidden></div>
+      <div class="notice watch" hidden></div>
+      <h3 class="label">Activar</h3>
+      <div class="modes"></div>
+      <form class="pad" hidden>
+        <p><span></span><button type="button" class="cancel">Cancelar</button></p>
+        <div class="code" aria-live="off"></div>
+        <input type="password" autocomplete="off" aria-label="Código" hidden>
+        <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" class="key" data-key="${n}">${n}</button>`).join("")}
+          <button type="button" class="key" data-key="back" aria-label="Borrar">${plainIcon(ALARM_ICONS.back)}</button><button type="button" class="key" data-key="0">0</button><button class="key go">Aceptar</button></div>
+      </form>
+      <div class="panel sensors" hidden></div>
+      <div class="log" hidden><h3>Últimas 24 horas</h3><div></div></div>
+    </div>
+  </ha-card>
+`;
+
+class AlarmaCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = ALARM_TEMPLATE;
+    this._code = "";
+    this._log = null;
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    $(".hero").addEventListener("click", () => this._info(this._config?.entity));
+    $(".modes").addEventListener("click", (ev) => this._press(ev.target.closest("button")));
+    $(".sensors").addEventListener("click", (ev) => this._info(ev.target.closest(".row")?.dataset.entity));
+    $(".cancel").addEventListener("click", () => this._closePad());
+    $(".keys").addEventListener("click", (ev) => {
+      const key = ev.target.closest("[data-key]")?.dataset.key;
+      if (!key) return;
+      this._code = key === "back" ? this._code.slice(0, -1) : (this._code + key).slice(0, 12);
+      this._renderCode();
+    });
+    $("input").addEventListener("keydown", (ev) => ev.stopPropagation());
+    $("form").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const code = this._ask?.text ? $("input").value : this._code;
+      if (!code || !this._ask) return;
+      const { service } = this._ask;
+      this._closePad();
+      this._send(service, code);
+    });
+  }
+
+  setConfig(config) {
+    if (!String(config?.entity ?? "").startsWith("alarm_control_panel.")) throw new Error("Indica en entity una alarma (alarm_control_panel.)");
+    const list = (key) => (config[key] ?? []).map((s) => (typeof s === "string" ? { entity: s } : s));
+    const sensors = list("sensors");
+    const events = list("events");
+    if ([...sensors, ...events].some((s) => !/^(binary_sensor|lock|cover)\./.test(s?.entity ?? ""))) throw new Error("Cada elemento de sensors y events necesita una entidad binary_sensor, lock o cover");
+    this._config = { name: "Alarma", log: true, ...config, sensors, events };
+    this._log = null;
+    this._logStamp = "";
+    this._closePad();
+    this._update();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._update();
+  }
+
+  connectedCallback() {
+    this._timer = setInterval(() => this._update(), 1000);
+    this._update();
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    clearTimeout(this._sureTimer);
+    clearTimeout(this._failTimer);
+    clearTimeout(this._checkTimer);
+    this._closePad();
+  }
+
+  getCardSize() { return 4 + (this._config?.sensors.length ?? 0) + (this._config?.log ? 3 : 0); }
+  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+
+  static getStubConfig(hass) {
+    const states = hass?.states ?? {};
+    const ids = Object.keys(states);
+    return {
+      entity: ids.find((id) => id.startsWith("alarm_control_panel.") && states[id].state !== "unavailable") ?? "alarm_control_panel.ejemplo",
+      sensors: ids.filter((id) => id.startsWith("binary_sensor.") && OPENINGS.includes(states[id].attributes?.device_class) && states[id].state !== "unavailable").slice(0, 6).map((entity) => ({ entity })),
+    };
+  }
+
+  static getConfigForm() {
+    const labels = { entity: "Alarma", name: "Nombre", sensors: "Puertas y sensores a la vista", events: "Solo para las últimas 24 horas (cámaras…)", log: "Mostrar las últimas 24 horas" };
+    const list = { object: { multiple: true, label_field: "name", description_field: "entity", fields: {
+      entity: { label: "Sensor", required: true, selector: { entity: { filter: { domain: ["binary_sensor", "lock", "cover"] } } } }, name: { label: "Nombre", selector: { text: {} } },
+    } } };
+    return {
+      schema: [
+        { name: "entity", required: true, selector: { entity: { filter: { domain: "alarm_control_panel" } } } },
+        { name: "name", selector: { text: {} } }, { name: "sensors", selector: list }, { name: "events", selector: list }, { name: "log", selector: { boolean: {} } },
+      ],
+      computeLabel: (field) => labels[field.name] ?? field.name,
+    };
+  }
+
+  /* ---- lectura ---- */
+
+  _info(entityId) {
+    if (entityId) this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId } }));
+  }
+
+  _alarm() {
+    const stateObj = this._hass.states[this._config.entity];
+    const works = Boolean(stateObj) && !["unavailable", "unknown"].includes(stateObj.state);
+    const [text, tone] = works ? ALARM_STATES[stateObj.state] ?? [stateObj.state, "off"] : ["Sin conexión", "off"];
+    return { works, text, tone, state: stateObj?.state, attr: stateObj?.attributes ?? {}, since: Date.parse(stateObj?.last_changed) };
+  }
+
+  _nameOf(id) {
+    return [...this._config.sensors, ...this._config.events].find((s) => s.entity === id)?.name || this._hass.states[id]?.attributes?.friendly_name || id.split(".")[1].replace(/_/g, " ");
+  }
+
+  // Qué dice cada sensor según lo que es: [dibujo, texto con aviso, texto sin aviso].
+  _words(id) {
+    const kind = this._hass.states[id]?.attributes?.device_class;
+    if (id.startsWith("lock.") || kind === "lock") return [ALARM_ICONS.lock, "Sin cerrar", "Cerrada"];
+    if (id.startsWith("cover.") || OPENINGS.includes(kind)) return [ALARM_ICONS.door, "Abierta", "Cerrada"];
+    if (MOVEMENTS.includes(kind)) return [ALARM_ICONS.motion, "Movimiento", "Sin movimiento"];
+    return [ALARM_ICONS.alert, "Aviso", "Correcto"];
+  }
+
+  _on(id, state) {
+    if (id.startsWith("lock.")) return state !== "locked";
+    if (id.startsWith("cover.")) return state !== "closed";
+    return state === "on";
+  }
+
+  async _loadLog() {
+    if (!this._config.log || !this.isConnected || !this._hass.callWS) return;
+    const ids = [...new Set([this._config.entity, ...this._config.sensors.map((s) => s.entity), ...this._config.events.map((s) => s.entity)])];
+    const stamp = ids.map((id) => this._hass.states[id]?.last_changed).join("|");
+    const age = Date.now() - (this._logAt || 0);
+    if (this._loading || (stamp === this._logStamp ? age < ALARM_LOG_MS : age < 3000)) return;
+    this._logStamp = stamp;
+    this._logAt = Date.now();
+    this._loading = true;
+    const config = this._config;
+    try {
+      const start = Date.now() - DAY_MS;
+      const history = await this._hass.callWS({
+        type: "history/history_during_period", start_time: new Date(start).toISOString(), entity_ids: ids,
+        minimal_response: true, no_attributes: true, significant_changes_only: false,
+      });
+      if (config === this._config) this._log = ids.flatMap((id) => this._read(id, history?.[id] ?? [], start)).sort((a, b) => b.at - a.at).slice(0, 5);
+    } catch {
+      if (config === this._config) this._log ??= [];
+    }
+    this._loading = false;
+    this._renderLog();
+  }
+
+  _read(id, rows, start) {
+    const events = [];
+    let before;
+    let last = 0;
+    for (const row of rows) {
+      const known = !["unavailable", "unknown"].includes(row.s);
+      const at = (row.lc ?? row.lu) * 1000;
+      // Volver de «sin conexión» no es abrir una puerta.
+      if (known && before !== undefined && row.s !== before && at >= start) {
+        if (id === this._config.entity) {
+          const [text, tone] = ALARM_STATES[row.s] ?? [];
+          if (tone && tone !== "wait") events.push({ at, bad: tone === "alert", text: tone === "alert" ? "Ha saltado la alarma" : `Alarma ${text[0].toLowerCase()}${text.slice(1)}` });
+        } else {
+          const [drawing, on, off] = this._words(id);
+          const active = this._on(id, row.s);
+          const moving = drawing === ALARM_ICONS.motion;
+          if ((active || !moving) && !(moving && at - last < 120000)) {
+            events.push({ at, text: `${this._nameOf(id)}${moving ? "" : ` · ${(active ? on : off).toLowerCase()}`}` });
+            last = at;
+          }
+        }
+      }
+      if (known) before = row.s;
+      else before = undefined;
+    }
+    return events;
+  }
+
+  /* ---- acciones ---- */
+
+  _press(button) {
+    if (!button || button.disabled || !this._hass) return;
+    const service = button.dataset.service;
+    const { attr } = this._alarm();
+    const off = service === "alarm_disarm";
+    if (attr.code_format && (off || attr.code_arm_required !== false)) {
+      this._code = "";
+      this._ask = { service, text: attr.code_format !== "number", label: off ? "Código para desactivar" : "Código para activar" };
+      this._render();
+      if (this._ask.text) this.shadowRoot.querySelector("input").focus();
+      return;
+    }
+    // Sin código, desactivar pide un segundo toque.
+    if (off && !this._sure) {
+      this._sure = true;
+      clearTimeout(this._sureTimer);
+      this._sureTimer = setTimeout(() => { this._sure = false; this._render(); }, ALARM_CONFIRM_MS);
+      this._render();
+      return;
+    }
+    this._send(service);
+  }
+
+  _closePad() {
+    this._ask = null;
+    this._code = "";
+    this.shadowRoot.querySelector("input").value = "";
+    if (this._hass && this._config) this._render();
+  }
+
+  async _send(service, code) {
+    const before = this._alarm().state;
+    this._sure = false;
+    this._busy = true;
+    this._fail("");
+    this._render();
+    const done = (message) => {
+      clearTimeout(this._checkTimer);
+      this._busy = false;
+      if (message) this._fail(message);
+      this._render();
+    };
+    // Home Assistant puede aceptar la orden y la alarma no hacer nada: se comprueba.
+    clearTimeout(this._checkTimer);
+    this._checkTimer = setTimeout(() => {
+      done(this._alarm().state !== before ? "" : code ? "La alarma no ha cambiado. Revisa el código y los sensores" : "La alarma no ha cambiado. Revisa los sensores");
+    }, ALARM_WAIT_MS);
+    this._doneOnChange = () => { if (this._alarm().state !== before) { this._doneOnChange = null; done(""); } };
+    try {
+      await this._hass.callService("alarm_control_panel", service, { entity_id: this._config.entity, ...(code && { code }) });
+    } catch {
+      this._doneOnChange = null;
+      done(code ? "No se ha podido. Revisa el código" : "No se ha podido hacer el cambio");
+    }
+  }
+
+  _fail(message) {
+    const el = this.shadowRoot.querySelector(".failed");
+    el.textContent = message;
+    el.hidden = !message;
+    clearTimeout(this._failTimer);
+    if (message) this._failTimer = setTimeout(() => { el.hidden = true; }, 10000);
+  }
+
+  /* ---- pintado ---- */
+
+  _update() {
+    if (!this._config || !this._hass) return;
+    this._doneOnChange?.();
+    this._loadLog();
+    this._render();
+  }
+
+  _make(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
+  _clock(ms) {
+    const format = (options) => new Intl.DateTimeFormat(this._hass.locale?.language || "es", { timeZone: this._hass.config?.time_zone, ...options }).format(ms);
+    const day = (t) => new Intl.DateTimeFormat("en-CA", { timeZone: this._hass.config?.time_zone }).format(t);
+    return `${day(ms) === day(Date.now()) ? "" : "ayer "}${format({ hour: "2-digit", minute: "2-digit" })}`;
+  }
+
+  _render() {
+    if (!this._config || !this._hass) return;
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    const alarm = this._alarm();
+    const open = Object.entries(alarm.attr.open_sensors ?? {});
+    const lost = open.filter(([, state]) => ["unavailable", "unknown"].includes(state)).map(([id]) => this._nameOf(id));
+    const opened = open.filter(([, state]) => !["unavailable", "unknown"].includes(state)).map(([id]) => this._nameOf(id));
+
+    $(".root").className = `root ${alarm.tone}`;
+    if (this._drawn !== alarm.tone) {
+      this._drawn = alarm.tone;
+      $(".badge").innerHTML = plainIcon(ALARM_ICONS[alarm.tone === "armed" ? "safe" : alarm.tone === "off" ? "shield" : "alert"]);
+    }
+    $(".texts small").textContent = this._config.name;
+    $(".texts b").textContent = alarm.text;
+    const left = alarm.tone === "wait" && alarm.attr.delay > 0 ? Math.ceil((alarm.since + alarm.attr.delay * 1000 - Date.now()) / 1000) : 0;
+    $(".count").hidden = !(left > 0);
+    $(".count").textContent = String(clamp(left, 0, 999));
+    $(".texts span").textContent = !alarm.works ? "No se sabe si está puesta"
+      : alarm.state === "triggered" ? (opened.length ? `Por: ${opened.join(", ")}` : "Revisa la casa")
+      : alarm.state === "arming" ? "Sal y cierra la puerta" : alarm.state === "pending" ? "Se ha detectado una entrada"
+      : opened.length ? `Abierto ahora: ${opened.join(", ")}` : "";
+
+    $(".watch").hidden = !lost.length || !alarm.works;
+    $(".watch").textContent = `La alarma no puede vigilar: ${lost.join(", ")} (sin conexión)`;
+
+    this._renderModes(alarm);
+    $(".pad").hidden = !this._ask;
+    $(".modes").hidden = Boolean(this._ask) || !alarm.works;
+    $(".label").hidden = Boolean(this._ask) || alarm.state !== "disarmed";
+    if (this._ask) {
+      $(".pad p span").textContent = this._ask.label;
+      $("input").hidden = !this._ask.text;
+      $(".code").hidden = this._ask.text;
+      for (const key of this.shadowRoot.querySelectorAll("[data-key]")) key.hidden = this._ask.text;
+      this._renderCode();
+    }
+    this._renderSensors();
+    this._renderLog();
+  }
+
+  _renderCode() {
+    this.shadowRoot.querySelector(".code").textContent = "•".repeat(this._code.length);
+  }
+
+  _renderModes(alarm) {
+    const buttons = alarm.state === "disarmed"
+      ? ALARM_MODES.filter(([bit]) => (alarm.attr.supported_features ?? 3) & bit).map(([, mode, text, drawing]) => [`alarm_arm_${mode}`, text, drawing, ""])
+      : [["alarm_disarm", this._sure ? "Toca otra vez para desactivar" : "Desactivar", CLIMATE_ICONS.off, this._sure ? "sure" : ""]];
+    const signature = JSON.stringify([buttons.map((b) => [b[0], b[1]]), Boolean(this._busy)]);
+    if (signature === this._modesDrawn) return;
+    this._modesDrawn = signature;
+    this.shadowRoot.querySelector(".modes").replaceChildren(...buttons.map(([service, text, drawing, className]) => {
+      const el = this._make("button", className);
+      el.dataset.service = service;
+      el.disabled = Boolean(this._busy);
+      el.innerHTML = plainIcon(drawing);
+      el.append(this._make("span", "", text));
+      return el;
+    }));
+  }
+
+  _renderSensors() {
+    const box = this.shadowRoot.querySelector(".sensors");
+    const rows = this._config.sensors.map(({ entity }) => {
+      const state = this._hass.states[entity]?.state;
+      const works = state !== undefined && !["unavailable", "unknown"].includes(state);
+      const [drawing, on, off] = this._words(entity);
+      const active = works && this._on(entity, state);
+      return { entity, name: this._nameOf(entity), drawing, active, works, text: !works ? "Sin conexión" : active ? on : off };
+    });
+    box.hidden = !rows.length;
+    const signature = JSON.stringify(rows);
+    if (signature === this._sensorsDrawn) return;
+    this._sensorsDrawn = signature;
+    box.replaceChildren(...rows.map((r) => {
+      const el = this._make("button", `row${r.active ? " on" : ""}${r.works ? "" : " gone"}`);
+      el.dataset.entity = r.entity;
+      el.innerHTML = plainIcon(r.drawing);
+      el.append(this._make("b", "", r.name), this._make("span", "", r.text));
+      return el;
+    }));
+  }
+
+  _renderLog() {
+    const box = this.shadowRoot.querySelector(".log");
+    box.hidden = !this._config.log || !this._log;
+    if (box.hidden) return;
+    const rows = this._log.map((e) => [this._clock(e.at), e.text, e.bad]);
+    const signature = JSON.stringify(rows);
+    if (signature === this._logDrawn) return;
+    this._logDrawn = signature;
+    box.querySelector("div").replaceChildren(...(rows.length ? rows.map(([time, text, bad]) => {
+      const el = this._make("div");
+      el.append(this._make("time", "", time), this._make("span", bad ? "bad" : "", text));
+      return el;
+    }) : [this._make("span", "", "Sin novedades")]));
+  }
+}
+
+if (!customElements.get("alarma-card")) {
+  customElements.define("alarma-card", AlarmaCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "alarma-card",
+    name: "Alarma",
+    description: "Estado de la alarma, activarla y desactivarla, puertas y sensores, y las últimas 24 horas.",
+    documentationURL: "https://github.com/dcolet5/home-assistant-cards",
+  });
+  console.info(`alarma-card ${VERSION}`);
 }

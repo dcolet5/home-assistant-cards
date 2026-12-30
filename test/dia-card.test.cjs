@@ -60,6 +60,8 @@ const CONFIG = {
   const shot = async (name) => { if (shots) { await page.waitForTimeout(400); await page.locator("dia-card").screenshot({ path: path.join(shots, name) }); } };
   const cut = () => page.evaluate(() => {
     const root = document.querySelector("dia-card").shadowRoot;
+    // Se mide en reposo: el cubo se inclina al moverse.
+    for (const animation of root.getAnimations()) animation.cancel();
     const edge = root.querySelector(".root").getBoundingClientRect();
     return [...root.querySelectorAll(".root *")].filter((e) => {
       const b = e.getBoundingClientRect();
