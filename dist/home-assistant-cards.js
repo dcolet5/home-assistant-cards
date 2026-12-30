@@ -1,7 +1,7 @@
 /* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card y salud-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "12.4.0";
+const VERSION = "12.5.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -51,32 +51,23 @@ const icon = (name) =>
 
 const STYLE = `
   :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
-    --cyan: #38bdf8; --violet: #a78bfa; --amber: #fbbf24; --green: #34d399; --red: #f87171; }
+    --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --blue: #38bdf8; --amber: #fbbf24; --green: #34d399; --red: #f87171; }
   ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
-  button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; border-radius: 14px; }
+  button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 14px; }
   button:disabled { cursor: not-allowed; opacity: .5; }
   svg { display: block; }
-  .root { position: relative; isolation: isolate; overflow: hidden; height: 100%; box-sizing: border-box; align-content: start; padding: 16px;
-    border-radius: inherit; box-shadow: inset 0 0 0 1px #38bdf82e; background: linear-gradient(145deg, #1a2535 0%, #2b374e 55%, #1e3547 100%);
+  .root { position: relative; overflow: hidden; height: 100%; box-sizing: border-box; align-content: start; padding: 16px;
+    border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14; background: var(--bg);
     display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
     color: #f1f5f9; font-size: 14px; line-height: 1.300; }
-
-  /* Luz de ambiente: solo se mueve con el motor en marcha. */
-  .root::before { content: ""; position: absolute; z-index: -1; inset: -30%; opacity: .25; transition: opacity 1s;
-    background: radial-gradient(circle at 32% 34%, #0ea5e9a6, transparent 34%), radial-gradient(circle at 72% 62%, #7c3aed8c, transparent 36%); }
-  .pumping.root::before { opacity: 1; animation: drift 14s ease-in-out infinite alternate; }
-  .root::after { content: ""; position: absolute; z-index: -1; inset: 0; opacity: 0; transition: opacity .8s;
-    background: radial-gradient(circle at 50% 108%, #fbbf2480, transparent 52%); }
-  .lit.root::after { opacity: 1; }
-  @keyframes drift { from { transform: translate(-6%, -4%) rotate(0); } to { transform: translate(7%, 6%) rotate(24deg); } }
 
   .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .head > div:first-child { min-width: 0; }
   .name { font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .when { color: var(--muted); }
   .when.alert { color: var(--amber); font-weight: 600; }
-  .status { flex: none; display: flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 99px; font-size: 13px; font-weight: 700; background: #94a3b82b; color: #cbd5e1; }
+  .status { flex: none; display: flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 99px; font-size: 13px; font-weight: 600; background: var(--panel); color: var(--muted); }
   .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
   .pumping .status { background: #34d3992b; color: #6ee7b7; }
   .pumping .status::before { animation: pulse 1.800s ease-out infinite; }
@@ -88,7 +79,7 @@ const STYLE = `
   .dial circle { fill: none; stroke-linecap: round; }
   .groove { stroke: #ffffff1c; stroke-width: 13; stroke-dasharray: ${ARC} ${TURN}; }
   .ticks { stroke: #ffffff40; stroke-width: 5; stroke-linecap: butt !important; }
-  .arc { stroke: url(#piscina-arc); stroke-width: 13; stroke-dasharray: 0 ${TURN}; filter: drop-shadow(0 0 7px #38bdf8b3); transition: stroke-dasharray .9s ease-out; }
+  .arc { stroke: var(--blue); stroke-width: 13; stroke-dasharray: 0 ${TURN}; filter: drop-shadow(0 0 5px #38bdf880); transition: stroke-dasharray .9s ease-out; }
   .comet { display: none; stroke: #fff; stroke-width: 5; stroke-dasharray: 26 ${TURN}; filter: drop-shadow(0 0 5px #fff); }
   .pumping .comet { display: block; animation: run 3.200s ease-in-out infinite; }
   @keyframes run { from { stroke-dashoffset: 0; opacity: 0; } 15%, 80% { opacity: .9; } to { stroke-dashoffset: -${ARC - 26}; opacity: 0; } }
@@ -99,7 +90,7 @@ const STYLE = `
   .temp.stale b { opacity: .55; }
   .temp.stale .sub { color: var(--amber); font-weight: 600; }
   .hours { position: absolute; left: 30px; right: 30px; bottom: 5px; text-align: center; }
-  .hours b { display: block; font-size: 17px; font-weight: 700; color: #7dd3fc; font-variant-numeric: tabular-nums; }
+  .hours b { display: block; font-size: 17px; font-weight: 700; color: var(--blue); font-variant-numeric: tabular-nums; }
   .hours span { font-size: 12px; color: var(--muted); }
 
   .metrics { flex: 1 1 0; min-width: 0; display: grid; gap: 8px; }
@@ -108,7 +99,7 @@ const STYLE = `
   .metric > span { min-width: 0; }
   .metric b { display: block; font-size: 16px; line-height: 1.200; font-weight: 700; color: var(--tone); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .metric small { display: block; font-size: 12px; color: var(--muted); }
-  .power { --tone: var(--amber); } .energy { --tone: var(--violet); } .dose { --tone: var(--green); }
+  .power { --tone: var(--amber); } .energy { --tone: var(--blue); } .dose { --tone: var(--green); }
 
   .panel { display: block; width: 100%; box-sizing: border-box; padding: 11px 13px; border-radius: 14px; background: var(--panel); }
   .line { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -118,32 +109,31 @@ const STYLE = `
   .ph b { font-size: 18px; font-weight: 700; color: var(--tone); font-variant-numeric: tabular-nums; }
   .ph .note { padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 700; color: var(--tone); background: color-mix(in srgb, var(--tone) 18%, transparent); }
   .track { position: relative; height: 8px; margin-top: 10px; border-radius: 4px; }
-  .pin { position: absolute; top: -4px; width: 8px; height: 16px; margin-left: -4px; border-radius: 4px; background: #fff; box-shadow: 0 0 0 3px #1a2535, 0 0 10px #fff9; transition: left .8s ease-out; }
+  .pin { position: absolute; top: -4px; width: 8px; height: 16px; margin-left: -4px; border-radius: 4px; background: #fff; box-shadow: 0 0 0 3px #1b2a3f; transition: left .8s ease-out; }
   .limits { position: relative; height: 15px; margin-top: 7px; font-size: 12px; color: var(--muted); }
   .limits span { position: absolute; transform: translateX(-50%); }
 
   .day { position: relative; height: 12px; border-radius: 6px; background: #ffffff1c; }
-  .day i { position: absolute; top: 0; bottom: 0; border-radius: 6px; background: linear-gradient(90deg, #38bdf8, #a78bfa); box-shadow: 0 0 10px #38bdf880; }
-  .now { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px #1a2535; }
+  .day i { position: absolute; top: 0; bottom: 0; border-radius: 6px; background: var(--blue); }
+  .now { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px #1b2a3f; }
   .plan .label { margin-bottom: 9px; font-size: 13px; color: var(--muted); }
   .clock { position: relative; height: 15px; margin-top: 7px; font-size: 12px; color: var(--muted); }
   .clock span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
   .clock span:first-child { transform: none; }
   .clock span:last-child { transform: translateX(-100%); }
 
-  .sunny { display: flex; align-items: center; gap: 10px; padding: 10px 13px; border-radius: 14px; font-weight: 700; color: #3a2300; background: linear-gradient(90deg, #fde047, #fbbf24); }
+  .sunny { display: flex; align-items: center; gap: 10px; padding: 10px 13px; border-radius: 14px; font-weight: 600; color: var(--amber); background: #fbbf2426; }
   .sunny svg { flex: none; width: 22px; height: 22px; }
 
   .actions { display: flex; gap: 8px; }
-  .actions button { flex: 1 1 0; min-width: 0; padding: 8px 4px 7px; display: grid; justify-items: center; gap: 0; border-radius: 14px; background: var(--panel); transition: box-shadow .4s; }
+  .actions button { flex: 1 1 0; min-width: 0; padding: 8px 4px 7px; display: grid; justify-items: center; gap: 0; border-radius: 14px; background: var(--panel); transition: background .4s; }
   .actions svg { width: 20px; height: 20px; margin-bottom: 2px; color: #cbd5e1; }
   .actions .title { font-size: 13px; font-weight: 700; }
   .actions .state { font-size: 11.500px; color: var(--muted); text-align: center; }
   .actions .on svg, .actions .on .state, .actions .ask svg, .actions .ask .state { color: inherit; }
-  .actions .pump.on { background: linear-gradient(135deg, #0369a1, #4f46e5); box-shadow: 0 4px 18px #0ea5e973; }
-  .actions .light.on { background: linear-gradient(135deg, #fde047, #f59e0b); color: #3a2300; box-shadow: 0 4px 18px #fbbf2466; }
-  .actions .robot.on { background: linear-gradient(135deg, #7c3aed, #a21caf); box-shadow: 0 4px 18px #a78bfa66; }
-  .actions .pump.ask { background: linear-gradient(135deg, #c2410c, #be123c); box-shadow: 0 4px 18px #f8717166; }
+  .actions .on, .actions .ask { color: var(--tone); background: color-mix(in srgb, var(--tone) 20%, transparent); }
+  .actions .pump { --tone: var(--blue); } .actions .light { --tone: var(--amber); } .actions .robot { --tone: var(--green); }
+  .actions .ask { --tone: #fb923c !important; }
   .actions .ask .state { font-weight: 700; }
   .actions .on.pump svg { animation: spin 2.500s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -157,7 +147,7 @@ const STYLE = `
     .metric b { font-size: 15px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .root::before, .status::before, .actions svg { animation: none !important; }
+    .status::before, .actions svg { animation: none !important; }
     .pumping .comet { display: none; }
     .arc, .pin { transition: none; }
   }
@@ -177,7 +167,6 @@ const TEMPLATE = () => `
       <div class="main">
         <div class="dial">
           <svg viewBox="0 0 200 200" aria-hidden="true">
-            <defs><linearGradient id="piscina-arc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset=".55" stop-color="#60a5fa"/><stop offset="1" stop-color="#c084fc"/></linearGradient></defs>
             <g transform="rotate(135 100 100)">
               <circle class="ticks" cx="100" cy="100" r="70" pathLength="360" stroke-dasharray="${"1 8 ".repeat(30)}1 89"/>
               <circle class="groove" cx="100" cy="100" r="84"/><circle class="arc" cx="100" cy="100" r="84"/><circle class="comet" cx="100" cy="100" r="84"/>
@@ -346,7 +335,6 @@ class PiscinaCard extends HTMLElement {
     this._renderMetrics($);
     this._renderSurplus($);
     for (const key of ["pump", "light", "robot"]) this._renderButton($, key);
-    $(".root").classList.toggle("lit", this._isOn("light"));
     $(".dial").hidden = !(c.temperature || c.hours);
     $(".main").hidden = $(".dial").hidden && $(".metrics").hidden;
     $(".actions").hidden = !(c.pump || c.light || c.robot);

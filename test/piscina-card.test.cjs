@@ -83,7 +83,7 @@ const FULL = { dose: "sensor.dosis", energy: "sensor.kwh", surplus: "sensor.sol"
   await show();
   assert.equal(await moving(), 0);
   await show({ "switch.motor": "on" });
-  assert.equal(await moving(), 4);
+  assert.equal(await moving(), 3);
 
   // El motor pide confirmación; la luz no.
   await show();
