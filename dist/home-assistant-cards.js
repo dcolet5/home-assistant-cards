@@ -1,7 +1,7 @@
-/* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card, salud-card, wifi-card y movil-card
+/* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card, salud-card, wifi-card, calendario-card y movil-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "14.2.0";
+const VERSION = "15.0.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -4550,6 +4550,508 @@ if (!customElements.get("wifi-card")) {
   console.info(`wifi-card ${VERSION}`);
 }
 
+/* ------------------------------------------------------------- calendario-card */
+
+const CALENDAR_REFRESH_MS = 10 * 60000;
+const CALENDAR_CREATE = 1;
+// Tipo de cita según su título: [palabras, color, dibujo].
+const EVENT_KINDS = [
+  [/m[eé]dic|doctor|pediatr|dentist|odont|psico|fisio|ginec|oculist|an[aá]lisis|vacuna|hospital|cl[ií]nic|metge|revisi[oó]n m/i, "#fb7185", '<path d="M12 6v12M6 12h12"/><rect x="3.500" y="3.500" width="17" height="17" rx="5"/>'],
+  [/cumple|aniver|birthday/i, "#f472b6", '<path d="M4.500 20.500h15v-7h-15zM4.500 16.500c2.500 1.800 5 1.800 7.500 0s5 1.800 7.500 0M12 13.500V9M12 5.500v.1"/>'],
+  [/viaje|vuelo|avi[oó]n|hotel|vacacion|tren|viatge/i, "#38bdf8", '<path d="M4 8.500h16v11H4zM9 8.500v-3h6v3M4 13h16"/>'],
+  [/renov|pago|pagar|factura|recibo|seguro|impuesto|itv|hipoteca/i, "#fbbf24", '<path d="M3.500 6h17v12h-17zM3.500 10h17M7 14.500h3.500"/>'],
+  [/cole|escuela|escola|instituto|examen|clase|tutor[ií]a|extraescolar/i, "#a78bfa", '<path d="m3 9 9-4 9 4-9 4zM7 11v5c3 2 7 2 10 0v-5"/>'],
+  [/cena|comida|restaurant|sopar|dinar|barbacoa|fiesta|boda/i, "#fb923c", '<path d="M7.500 3.500v17M5 3.500v5a2.500 2.500 0 0 0 5 0v-5M16.500 20.500v-17c-2 1-3 3.500-3 6.500s1 3.500 3 3.500"/>'],
+  [/partido|f[uú]tbol|gimnas|entren|padel|p[aá]del|nataci|carrera|deporte/i, "#4ade80", '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c3.500 5 3.500 12 0 17M12 3.500c-3.500 5-3.500 12 0 17"/>'],
+];
+const EVENT_OTHER = ["#5eead4", '<rect x="4" y="5.500" width="16" height="15" rx="3"/><path d="M4 10.500h16M8.500 3.500v4M15.500 3.500v4"/>'];
+const CALENDAR_ICONS = { prev: '<path d="m14 6-6 6 6 6"/>', next: '<path d="m10 6 6 6-6 6"/>' };
+const addDays = (key, days) => new Date(Date.parse(`${key}T12:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+
+const CALENDAR_STYLE = `
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+    --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --ok: #34d399; --warn: #fb923c; --blue: #38bdf8; }
+  ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  button:disabled { cursor: not-allowed; opacity: .4; }
+  svg { display: block; }
+  .root { height: 100%; box-sizing: border-box; align-content: start; padding: 16px; border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14;
+    background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+  .head, .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .name { font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .new { flex: none; padding: 6px 13px; border-radius: 99px; font-size: 13px; font-weight: 600; background: #ffffff1f; }
+  .notice { padding: 9px 13px; border-radius: 12px; font-weight: 600; color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+  .panel { padding: 13px; border-radius: 15px; background: var(--panel); }
+
+  .hero { display: flex; align-items: center; gap: 14px; width: 100%; box-sizing: border-box; --c: #64748b; }
+  .leaf { flex: none; width: 58px; border-radius: 14px; overflow: hidden; text-align: center; background: #f1f5f9; color: #17222f; }
+  .leaf small { display: block; padding: 3px 0 2px; font-size: 12px; font-weight: 700; color: #17222f; background: var(--c); }
+  .leaf small::first-letter, .when::first-letter, .month::first-letter, .title::first-letter { text-transform: uppercase; }
+  .leaf b { display: block; padding: 3px 0 5px; font-size: 27px; line-height: 1.100; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .soon .leaf { animation: lift 4s ease-in-out infinite; }
+  .live .leaf { animation: glow 2.400s ease-out infinite; }
+  @keyframes lift { 0%, 24%, 100% { transform: none; } 8% { transform: translateY(-3px) rotate(-3deg); } 16% { transform: translateY(-2px) rotate(2deg); } }
+  @keyframes glow { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 65%, transparent); } 80%, 100% { box-shadow: 0 0 0 11px transparent; } }
+  .what { flex: 1; min-width: 0; }
+  .what small, .what b, .what span { display: block; }
+  .when { font-size: 13px; font-weight: 600; color: var(--c); }
+  .what b { font-size: 18px; line-height: 1.250; overflow-wrap: anywhere; }
+  .what span { font-size: 13px; color: var(--muted); }
+  .gone { height: 4px; margin-top: 7px; border-radius: 2px; background: #ffffff1f; overflow: hidden; }
+  .gone i { display: block; height: 100%; border-radius: inherit; background: var(--c); }
+
+  .month { font-size: 15px; font-weight: 600; }
+  .turn { display: flex; gap: 4px; }
+  .turn button { display: grid; place-items: center; min-width: 34px; height: 32px; padding: 0 6px; border-radius: 10px; font-size: 13px; font-weight: 600; background: #ffffff14; box-sizing: border-box; }
+  .turn svg { width: 18px; height: 18px; }
+  .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; margin-top: 9px; }
+  .dow { padding-bottom: 2px; text-align: center; font-size: 12px; color: var(--muted); }
+  .day { display: grid; justify-items: center; align-content: center; gap: 3px; height: 39px; border-radius: 11px; font-variant-numeric: tabular-nums; transition: background .2s; }
+  .day.end { color: #b9c5d6; }
+  .day.other { opacity: .38; }
+  .day.today b { display: grid; place-items: center; min-width: 24px; height: 21px; border-radius: 8px; background: #f1f5f9; color: #17222f; }
+  .day b { font-weight: 600; }
+  .day.on { background: #ffffff26; }
+  .marks { display: flex; gap: 3px; height: 6px; }
+  .marks i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+
+  .list { display: grid; gap: 4px; }
+  .title { font-size: 15px; font-weight: 600; }
+  .link { flex: none; padding: 5px 0; font-size: 13px; font-weight: 600; color: var(--blue); }
+  .item { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 11px; width: 100%; padding: 8px 0; }
+  .item + .item { border-top: 1px solid #ffffff12; }
+  .kind { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; color: var(--c); background: color-mix(in srgb, var(--c) 17%, transparent); }
+  .kind svg { width: 21px; height: 21px; }
+  .item b, .item small { display: block; overflow-wrap: anywhere; }
+  .item b { font-weight: 600; }
+  .item small { font-size: 13px; color: var(--muted); }
+  .item small::first-letter { text-transform: uppercase; }
+  .item .more { margin-top: 5px; white-space: pre-line; color: #dbe4ef; }
+  .item em { font-style: normal; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .empty { color: var(--muted); }
+
+  form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 0; }
+  .wide { grid-column: 1 / -1; }
+  label { display: grid; gap: 4px; min-width: 0; font-size: 13px; color: var(--muted); }
+  input:not([type=checkbox]), select { -webkit-appearance: none; appearance: none; font: inherit; font-size: 16px; color: #f1f5f9; color-scheme: dark; box-sizing: border-box; min-width: 0; width: 100%; height: 40px; padding: 0 11px; border: 0; border-radius: 12px; background: #ffffff14; }
+  select option { color: #17222f; background: #fff; }
+  .check { display: flex; align-self: end; height: 40px; align-items: center; gap: 9px; font-size: 14px; color: inherit; cursor: pointer; }
+  .check input { width: 19px; height: 19px; margin: 0; accent-color: var(--ok); }
+  form button { height: 40px; border-radius: 12px; text-align: center; font-weight: 600; background: #ffffff1f; }
+  form .save { background: var(--ok); color: #10261f; }
+  [hidden] { display: none !important; }
+  @container (max-width: 335px) { .root { padding: 14px; } .panel { padding: 11px; } .leaf { width: 50px; } .what b { font-size: 16px; } }
+  @media (prefers-reduced-motion: reduce) { .soon .leaf, .live .leaf { animation: none; } }
+`;
+
+const CALENDAR_TEMPLATE = `
+  <style>${CALENDAR_STYLE}</style>
+  <ha-card>
+    <div class="root">
+      <div class="head"><div class="name"></div><button class="new" hidden>Añadir</button></div>
+      <div class="notice" role="alert" hidden></div>
+      <form class="panel" hidden>
+        <label class="wide">Qué es<input name="title" maxlength="200" enterkeyhint="done" autocomplete="off" required></label>
+        <label class="wide which">Calendario<select name="calendar"></select></label>
+        <label>Día<input name="date" type="date" required></label>
+        <label class="hours">Hora<input name="time" type="time" required></label>
+        <label class="hours">Dura<select name="lasts"><option value="30">30 min</option><option value="60" selected>1 hora</option><option value="90">1 h 30 min</option><option value="120">2 horas</option><option value="180">3 horas</option></select></label>
+        <label class="check"><input name="all" type="checkbox">Todo el día</label>
+        <button type="button" class="cancel">Cancelar</button><button class="save">Guardar</button>
+      </form>
+      <button class="panel hero">
+        <div class="leaf"><small></small><b></b></div>
+        <div class="what"><small class="when"></small><b></b><span></span><div class="gone" hidden><i></i></div></div>
+      </button>
+      <section class="panel">
+        <div class="bar"><div class="month"></div><div class="turn"><button class="now">Hoy</button><button data-turn="-1" aria-label="Mes anterior">${plainIcon(CALENDAR_ICONS.prev)}</button><button data-turn="1" aria-label="Mes siguiente">${plainIcon(CALENDAR_ICONS.next)}</button></div></div>
+        <div class="grid"></div>
+      </section>
+      <section class="panel list">
+        <div class="bar"><div class="title"></div><button class="link all">Ver todo</button></div>
+        <div class="items"></div>
+        <button class="link rest"></button>
+      </section>
+    </div>
+  </ha-card>
+`;
+
+class CalendarioCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = CALENDAR_TEMPLATE;
+    this._turn = 0;
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    const on = (sel, action, type = "click") => $(sel).addEventListener(type, action);
+    on(".turn", (ev) => {
+      const button = ev.target.closest("button");
+      if (!button) return;
+      this._turn = button.dataset.turn ? this._turn + Number(button.dataset.turn) : 0;
+      this._day = null;
+      this._update();
+    });
+    on(".grid", (ev) => {
+      const day = ev.target.closest(".day")?.dataset.day;
+      if (!day) return;
+      this._day = this._day === day ? null : day;
+      this._render();
+    });
+    on(".hero", () => {
+      if (!this._first) return;
+      this._day = this._first.days[0] < this._today() ? this._today() : this._first.days[0];
+      this._turn = this._monthsTo(this._day);
+      this._opened = this._first.id;
+      this._update();
+    });
+    on(".all", () => { this._day = null; this._render(); });
+    on(".rest", () => { this._more = !this._more; this._render(); });
+    on(".items", (ev) => {
+      const id = ev.target.closest(".item")?.dataset.id;
+      if (!id) return;
+      this._opened = this._opened === id ? null : id;
+      this._render();
+    });
+    on(".new", () => ($("form").hidden ? this._openForm() : this._closeForm()));
+    on(".cancel", () => this._closeForm());
+    on("[name=all]", () => this._syncForm(), "change");
+    on("form", (ev) => { ev.preventDefault(); this._save(); }, "submit");
+    on("form", (ev) => ev.stopPropagation(), "keydown");
+  }
+
+  setConfig(config) {
+    const list = config?.calendars ?? (config?.entity ? [config.entity] : []);
+    if (!Array.isArray(list) || !list.length) throw new Error("Indica al menos un calendario en calendars");
+    const calendars = list.map((c) => (typeof c === "string" ? { entity: c } : c));
+    if (calendars.some((c) => !c?.entity?.startsWith?.("calendar."))) throw new Error("Cada elemento de calendars necesita una entidad calendar");
+    const max = Number(config.max_items ?? 4);
+    const ahead = Number(config.days ?? 60);
+    if (!(max >= 1) || !(ahead >= 1 && ahead <= 366)) throw new Error("max_items y days tienen que ser números mayores que cero");
+    this._config = { name: "Calendario", add: true, ...config, calendars, max_items: max, days: ahead };
+    this._events = null;
+    this._loadedFor = null;
+    this._update();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._update();
+  }
+
+  connectedCallback() {
+    this._timer = setInterval(() => this._update(), 30000);
+    this._update();
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    clearTimeout(this._noticeTimer);
+    clearTimeout(this._reloadTimer);
+  }
+
+  getCardSize() { return 11; }
+  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+
+  static getStubConfig(hass) {
+    const ids = Object.keys(hass?.states ?? {}).filter((id) => id.startsWith("calendar."));
+    return { calendars: (ids.length ? ids.slice(0, 3) : ["calendar.ejemplo"]).map((entity) => ({ entity })) };
+  }
+
+  static getConfigForm() {
+    const labels = { name: "Nombre", calendars: "Calendarios", max_items: "Citas a la vista", days: "Días por delante", add: "Botón de añadir" };
+    return {
+      schema: [
+        { name: "name", selector: { text: {} } },
+        { name: "calendars", required: true, selector: { object: { multiple: true, label_field: "name", description_field: "entity", fields: {
+          entity: { label: "Calendario", required: true, selector: { entity: { filter: { domain: "calendar" } } } }, name: { label: "Nombre", selector: { text: {} } }, color: { label: "Color (#38bdf8)", selector: { text: {} } },
+        } } } },
+        { name: "max_items", selector: { number: { min: 1, max: 30, step: 1, mode: "box" } } },
+        { name: "days", selector: { number: { min: 1, max: 366, step: 1, mode: "box" } } },
+        { name: "add", selector: { boolean: {} } },
+      ],
+      computeLabel: (field) => labels[field.name] ?? field.name,
+    };
+  }
+
+  /* ---- fechas ---- */
+
+  _format(date, options) { return new Intl.DateTimeFormat(this._hass.locale?.language || "es", { timeZone: this._hass.config?.time_zone, ...options }).format(date); }
+  _formatDay(key, options) { return this._format(new Date(`${key}T12:00:00Z`), { ...options, timeZone: "UTC" }); }
+  _key(ms) { return new Intl.DateTimeFormat("en-CA", { timeZone: this._hass.config?.time_zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms); }
+  _today() { return this._key(Date.now()); }
+  _hour(ms) { return this._format(ms, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }); }
+  _monthsTo(key) {
+    const [[y, m], [ty, tm]] = [key, this._today()].map((k) => k.split("-").map(Number));
+    return (y - ty) * 12 + m - tm;
+  }
+
+  _month() {
+    const [y, m] = this._today().split("-").map(Number);
+    const first = new Date(Date.UTC(y, m - 1 + this._turn, 1, 12)).toISOString().slice(0, 10);
+    const start = addDays(first, -((new Date(`${first}T12:00:00Z`).getUTCDay() + 6) % 7));
+    const rows = Math.ceil(((Date.parse(first) - Date.parse(start)) / DAY_MS + new Date(Date.UTC(y, m + this._turn, 0, 12)).getUTCDate()) / 7);
+    return { first, days: Array.from({ length: rows * 7 }, (_, i) => addDays(start, i)) };
+  }
+
+  /* ---- datos ---- */
+
+  _update() {
+    if (!this._config || !this._hass) return;
+    if (this.isConnected) this._load();
+    this._render();
+  }
+
+  async _load(force = false) {
+    const today = this._today();
+    const { days } = this._month();
+    const from = addDays(days[0] < today ? days[0] : today, -1);
+    const far = addDays(today, this._config.days);
+    const to = addDays(days.at(-1) > far ? days.at(-1) : far, 2);
+    const states = this._config.calendars.map(({ entity }) => {
+      const s = this._hass.states[entity];
+      return [entity, s?.state, s?.attributes?.message, s?.attributes?.start_time];
+    });
+    const stamp = JSON.stringify([from, to, states]);
+    if (!force && stamp === this._loadedFor && Date.now() - this._loadedAt < CALENDAR_REFRESH_MS) return;
+    this._loadedFor = stamp;
+    this._loadedAt = Date.now();
+    const range = `start=${encodeURIComponent(`${from}T00:00:00Z`)}&end=${encodeURIComponent(`${to}T00:00:00Z`)}`;
+    const calendars = this._config.calendars;
+    const results = await Promise.allSettled(calendars.map(async (c) => this._read(await this._hass.callApi("GET", `calendars/${c.entity}?${range}`), c)));
+    if (this._loadedFor !== stamp) return;
+    const failed = results.filter((r) => r.status === "rejected").length;
+    // Si uno falla, se queda lo último que se sabía de él.
+    this._events = results.flatMap((r, i) => (r.status === "fulfilled" ? r.value : (this._events ?? []).filter((e) => e.calendar === calendars[i].entity)))
+      .sort((a, b) => (a.days[0] === b.days[0] ? (a.start ?? 0) - (b.start ?? 0) : a.days[0] < b.days[0] ? -1 : 1));
+    this._failed = failed;
+    if (failed) this._loadedAt = Date.now() - CALENDAR_REFRESH_MS + 60000;
+    this._render();
+  }
+
+  _read(events, calendar) {
+    return events.map((e) => {
+      const allDay = !e.start?.dateTime;
+      const start = allDay ? null : Date.parse(e.start.dateTime);
+      const end = allDay ? null : Math.max(start, Date.parse(e.end?.dateTime ?? e.start.dateTime));
+      const first = allDay ? e.start?.date : this._key(start);
+      // El final de Home Assistant no cuenta: un día entero acaba en el siguiente.
+      const last = allDay ? addDays(e.end?.date ?? addDays(first, 1), -1) : this._key(Math.max(start, end - 1));
+      const days = [first];
+      while (days.at(-1) < last && days.length < 400) days.push(addDays(days.at(-1), 1));
+      const title = String(e.summary ?? "").trim() || "Sin título";
+      const [, color, drawing] = EVENT_KINDS.find(([words]) => words.test(title)) ?? [null, ...EVENT_OTHER];
+      return {
+        id: `${calendar.entity}|${e.uid ?? title}|${start ?? first}`, calendar: calendar.entity, title, allDay, start, end, days, drawing,
+        color: /^#[0-9a-f]{3,8}$/i.test(calendar.color ?? "") ? calendar.color : color,
+        place: String(e.location ?? "").trim(), text: String(e.description ?? "").trim(),
+      };
+    }).filter((e) => e.days[0]);
+  }
+
+  /* ---- añadir ---- */
+
+  _writable() { return this._config.calendars.filter((c) => (this._hass.states[c.entity]?.attributes?.supported_features ?? 0) & CALENDAR_CREATE); }
+
+  _openForm() {
+    const form = this.shadowRoot.querySelector("form");
+    form.reset();
+    const select = form.elements.calendar;
+    select.replaceChildren(...this._writable().map((c) => new Option((c.name || this._hass.states[c.entity]?.attributes?.friendly_name || c.entity).trim(), c.entity)));
+    form.querySelector(".which").hidden = select.options.length < 2;
+    form.elements.date.value = this._day ?? this._today();
+    const next = (Number(this._hour(Date.now()).slice(0, 2)) + 1) % 24;
+    form.elements.time.value = `${String(next).padStart(2, "0")}:00`;
+    form.hidden = false;
+    this._syncForm();
+    this._render();
+    form.elements.title.focus();
+  }
+
+  _closeForm() {
+    this.shadowRoot.querySelector("form").hidden = true;
+    this._render();
+  }
+
+  _syncForm() {
+    const form = this.shadowRoot.querySelector("form");
+    const all = form.elements.all.checked;
+    for (const el of form.querySelectorAll(".hours")) el.hidden = all;
+    form.elements.time.required = !all;
+  }
+
+  async _save() {
+    const form = this.shadowRoot.querySelector("form");
+    const { title, calendar, date, time, lasts, all } = form.elements;
+    const summary = title.value.trim();
+    if (!summary || this._saving) return;
+    const data = { entity_id: calendar.value, summary };
+    if (all.checked) Object.assign(data, { start_date: date.value, end_date: addDays(date.value, 1) });
+    else {
+      // Hora de pared: se suma la duración sin pasar por la zona horaria.
+      const end = new Date(Date.parse(`${date.value}T${time.value.slice(0, 5)}:00Z`) + Number(lasts.value) * 60000).toISOString();
+      Object.assign(data, { start_date_time: `${date.value} ${time.value.slice(0, 5)}:00`, end_date_time: `${end.slice(0, 10)} ${end.slice(11, 19)}` });
+    }
+    const save = form.querySelector(".save");
+    this._saving = save.disabled = true;
+    try {
+      await this._hass.callService("calendar", "create_event", data);
+      this._day = date.value;
+      this._turn = this._monthsTo(date.value);
+      this._closeForm();
+      this._load(true);
+      // Algunos calendarios de Internet tardan un poco en enseñar lo nuevo.
+      clearTimeout(this._reloadTimer);
+      this._reloadTimer = setTimeout(() => this._load(true), 5000);
+    } catch {
+      const notice = this.shadowRoot.querySelector(".notice");
+      this._saveFailed = true;
+      notice.textContent = "No se ha podido guardar la cita";
+      notice.hidden = false;
+      clearTimeout(this._noticeTimer);
+      this._noticeTimer = setTimeout(() => { this._saveFailed = false; this._render(); }, 6000);
+    }
+    this._saving = save.disabled = false;
+  }
+
+  /* ---- pintado ---- */
+
+  _make(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
+  _distance(event) {
+    const today = this._today();
+    const now = Date.now();
+    if (event.allDay ? event.days.includes(today) : event.start <= now && event.end > now) return event.allDay ? "Hoy" : "Ahora";
+    const days = Math.round((Date.parse(event.days[0]) - Date.parse(today)) / DAY_MS);
+    if (days < 0 || (!event.allDay && event.end <= now)) return "Pasada";
+    if (days === 0) {
+      const minutes = Math.ceil((event.start - now) / 60000);
+      return minutes < 60 ? `En ${minutes} min` : `En ${Math.round(minutes / 60)} h`;
+    }
+    return days === 1 ? "Mañana" : `En ${days} días`;
+  }
+
+  _times(event) {
+    const lasts = event.days.length > 1;
+    const until = this._formatDay(event.days.at(-1), { day: "numeric", month: "short" });
+    if (event.allDay) return lasts ? `Hasta el ${until}` : "Todo el día";
+    if (lasts && event.end - event.start >= DAY_MS) return `${this._hour(event.start)} · hasta el ${until}`;
+    return event.end > event.start ? `${this._hour(event.start)}–${this._hour(event.end)}` : this._hour(event.start);
+  }
+
+  _render() {
+    if (!this._config || !this._hass) return;
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    const today = this._today();
+    const now = Date.now();
+    const events = this._events ?? [];
+    const next = events.filter((e) => (e.allDay ? e.days.at(-1) >= today : e.end > now));
+    // Lo que tiene hora manda sobre lo que dura todo el día.
+    this._first = next.find((e) => !e.allDay && e.days[0] <= today) ?? next[0];
+    $(".name").textContent = this._config.name;
+    $(".new").hidden = !this._config.add || !this._writable().length;
+    $(".new").textContent = $("form").hidden ? "Añadir" : "Cerrar";
+    if (!this._saveFailed) {
+      $(".notice").hidden = !this._failed;
+      $(".notice").textContent = this._failed ? (this._config.calendars.length > this._failed ? "Un calendario no responde" : "El calendario no responde") : "";
+    }
+    const signature = JSON.stringify([today, Math.floor(now / 60000), this._turn, this._day, this._opened, this._more, this._failed, this._events]);
+    if (signature === this._drawn) return;
+    this._drawn = signature;
+    this._renderHero($, today, now);
+    this._renderMonth($, today, events);
+    this._renderList($, today, next, events);
+  }
+
+  _renderHero($, today, now) {
+    const event = this._first;
+    const day = !event || event.days[0] < today ? today : event.days[0];
+    const live = Boolean(event && !event.allDay && event.start <= now);
+    $(".hero").className = `panel hero ${live ? "live" : event && day === today ? "soon" : ""}`;
+    $(".hero").style.setProperty("--c", event?.color ?? "#94a3b8");
+    $(".hero").disabled = !event;
+    $(".hero").style.opacity = 1;
+    $(".leaf small").textContent = this._formatDay(day, { month: "short" }).replace(".", "");
+    $(".leaf b").textContent = String(Number(day.slice(8)));
+    $(".when").textContent = event ? this._distance(event) : this._formatDay(today, { weekday: "long" });
+    $(".what b").textContent = event ? event.title : this._events ? "Nada previsto" : "Cargando…";
+    $(".what span").textContent = event ? [day === today ? "" : this._formatDay(day, { weekday: "long" }).replace(/^./, (l) => l.toUpperCase()), this._times(event), event.place].filter(Boolean).join(" · ") : "";
+    $(".gone").hidden = !live;
+    if (live) $(".gone i").style.width = `${clamp(((now - event.start) / (event.end - event.start || 1)) * 100, 2, 100)}%`;
+  }
+
+  _renderMonth($, today, events) {
+    const { first, days } = this._month();
+    $(".month").textContent = this._formatDay(first, { month: "long", ...(first.slice(0, 4) !== today.slice(0, 4) && { year: "numeric" }) });
+    $(".now").hidden = !this._turn;
+    const focus = this.shadowRoot.activeElement?.dataset?.day;
+    $(".grid").replaceChildren(
+      ...days.slice(0, 7).map((key) => this._make("div", "dow", this._formatDay(key, { weekday: "narrow" }))),
+      ...days.map((key, i) => {
+        const inside = events.filter((e) => e.days.includes(key));
+        const cell = this._make("button", `day ${i % 7 > 4 ? "end" : ""} ${key.slice(0, 7) === first.slice(0, 7) ? "" : "other"} ${key === today ? "today" : ""} ${key === this._day ? "on" : ""}`);
+        cell.dataset.day = key;
+        const marks = this._make("div", "marks");
+        marks.append(...[...new Set(inside.map((e) => e.color))].slice(0, 3).map((color) => {
+          const dot = this._make("i");
+          dot.style.setProperty("--c", color);
+          return dot;
+        }));
+        cell.append(this._make("b", "", String(Number(key.slice(8)))), marks);
+        cell.setAttribute("aria-label", `${this._formatDay(key, { weekday: "long", day: "numeric", month: "long" })}: ${inside.map((e) => e.title).join(", ") || "nada"}`);
+        cell.setAttribute("aria-pressed", String(key === this._day));
+        return cell;
+      }),
+    );
+    if (focus) $(`[data-day="${focus}"]`)?.focus();
+  }
+
+  _renderList($, today, next, events) {
+    const day = this._day;
+    const all = day ? events.filter((e) => e.days.includes(day)) : next.filter((e) => e !== this._first);
+    const shown = day || this._more ? all : all.slice(0, this._config.max_items);
+    $(".list").hidden = !day && !all.length;
+    $(".title").textContent = day ? this._formatDay(day, { weekday: "long", day: "numeric", month: "long" }) : "Después";
+    $(".all").hidden = !day;
+    $(".rest").hidden = Boolean(day) || all.length <= this._config.max_items;
+    $(".rest").textContent = this._more ? "Ver menos" : `Ver ${all.length - this._config.max_items} más`;
+    const focus = this.shadowRoot.activeElement?.dataset?.id;
+    $(".items").replaceChildren(...(shown.length ? shown.map((event) => {
+      const detail = [event.place, event.text].filter(Boolean).join("\n");
+      const el = this._make("button", "item");
+      el.dataset.id = event.id;
+      el.style.setProperty("--c", event.color);
+      const icon = this._make("span", "kind");
+      icon.innerHTML = plainIcon(event.drawing);
+      const body = this._make("div");
+      const start = event.days[0] < today && !day ? today : event.days[0];
+      body.append(this._make("b", "", event.title), this._make("small", "", [day ? "" : this._formatDay(start, { weekday: "short", day: "numeric", month: "short" }).replace(/\./g, ""), this._times(event)].filter(Boolean).join(" · ")));
+      if (detail && this._opened === event.id) body.append(this._make("small", "more", detail));
+      el.setAttribute("aria-expanded", String(Boolean(detail) && this._opened === event.id));
+      el.append(icon, body, this._make("em", "", this._distance(event)));
+      return el;
+    }) : [this._make("div", "empty", "Nada este día")]));
+    if (focus) [...this.shadowRoot.querySelectorAll(".item")].find((el) => el.dataset.id === focus)?.focus();
+  }
+}
+
+if (!customElements.get("calendario-card")) {
+  customElements.define("calendario-card", CalendarioCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "calendario-card",
+    name: "Calendario",
+    description: "Lo próximo, el mes de un vistazo y las citas que vienen, con un botón para añadir.",
+    documentationURL: "https://github.com/dcolet5/home-assistant-cards",
+  });
+  console.info(`calendario-card ${VERSION}`);
+}
+
 /* ----------------------------------------------------------------- movil-card */
 
 const MOBILE_REFRESH_MS = 15000;
@@ -4624,6 +5126,15 @@ const MOBILE_SUMMARY = {
     const when = !date ? "" : date <= day(Date.now()) ? "Hoy" : date === day(Date.now() + DAY_MS) ? "Mañana"
       : new Intl.DateTimeFormat(hass.locale?.language || "es", { weekday: "long", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`)).replace(/^./, (l) => l.toUpperCase());
     return { title: "Basura", value: message || "Nada previsto", note: message ? when : "", icon: plainIcon(MOBILE_ICONS.bin), tone: message && when === "Hoy" ? "on" : "" };
+  },
+  "calendario-card": (hass, c) => {
+    const [first] = mobileItems(c.calendars ?? [c.entity]).map((i) => hass.states[i.entity]?.attributes ?? {}).filter((a) => a.message && a.start_time)
+      .sort((a, b) => (a.start_time < b.start_time ? -1 : 1));
+    const [date, time] = String(first?.start_time ?? "").split(" ");
+    const day = new Date().toLocaleDateString("sv-SE", { timeZone: hass.config?.time_zone });
+    const when = !first ? "" : date <= day ? "Hoy" : date === addDays(day, 1) ? "Mañana"
+      : new Intl.DateTimeFormat(hass.locale?.language || "es", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`)).replace(/\./g, "").replace(/^./, (l) => l.toUpperCase());
+    return { title: "Calendario", value: first?.message ?? "Nada previsto", note: first && !first.all_day && date >= day ? `${when} · ${time.slice(0, 5)}` : when, icon: plainIcon(EVENT_OTHER[1]), tone: when === "Hoy" ? "on" : "" };
   },
   "wifi-card": (hass, c) => {
     const states = mobileItems(c.zones).map((z) => hass.states[z.entity]?.state);

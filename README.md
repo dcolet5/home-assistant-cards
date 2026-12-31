@@ -12,6 +12,7 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 - [Alarma](#alarma): si está puesta, activarla y desactivarla, puertas y sensores, y las últimas 24 horas.
 - [Salud de la casa](#salud-de-la-casa): aparatos sin conexión, sensores parados, pilas bajas y actualizaciones.
 - [Internet y wifi](#internet-y-wifi): si hay Internet, qué zonas de wifi responden y un QR para las visitas.
+- [Calendario](#calendario): lo próximo, el mes de un vistazo y las citas que vienen.
 - [Panel móvil](#panel-móvil): la casa en una pantalla, con un recuadro por tarjeta que la abre al tocarlo.
 
 ## Instalación
@@ -487,6 +488,41 @@ qr: image.wifi
 
 Sirven los sensores de conexión de integraciones como Uptime Kuma o Ping.
 
+## Calendario
+
+| El mes | Un día | Añadir una cita |
+|---|---|---|
+| ![Tarjeta de calendario con el mes](docs/calendario-mes.png) | ![Tarjeta de calendario con las citas de un día](docs/calendario-dia.png) | ![Tarjeta de calendario añadiendo una cita](docs/calendario-nueva.png) |
+
+Las capturas usan datos de ejemplo.
+
+- Arriba, lo próximo y cuánto falta. Si es hoy, la hoja del calendario se mueve; mientras dura, late y se llena una barra.
+- Cada cita lleva color y dibujo según su título: médico, cumpleaños, viaje, pagos, colegio, comidas y deporte.
+- Tocar un día enseña sus citas; tocar una cita, su lugar y sus notas.
+- **Añadir** sale solo si el calendario permite crear citas. Para cambiarlas o borrarlas, usa el panel Calendario de Home Assistant.
+
+### Configuración
+
+```yaml
+type: custom:calendario-card
+calendars:
+  - entity: calendar.familia
+    name: Familia
+  - entity: calendar.trabajo
+    name: Trabajo
+    color: "#38bdf8"
+```
+
+| Opción | Por defecto | Qué es |
+|---|---|---|
+| `calendars` | | Calendarios que se juntan. Obligatorio |
+| `name` | `Calendario` | Título |
+| `max_items` | `4` | Citas a la vista en «Después» |
+| `days` | `60` | Días por delante que se miran |
+| `add` | `true` | Botón **Añadir** |
+
+`color` pinta todas las citas de ese calendario del mismo color, en lugar de según su título.
+
 ## Panel móvil
 
 | De un vistazo | Con una tarjeta abierta |
@@ -531,6 +567,7 @@ node test/dia-card.test.cjs
 node test/alarma-card.test.cjs
 node test/salud-card.test.cjs
 node test/wifi-card.test.cjs
+node test/calendario-card.test.cjs
 node test/movil-card.test.cjs
 ```
 
