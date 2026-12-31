@@ -1,7 +1,7 @@
 /* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card, salud-card, wifi-card, calendario-card y movil-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "15.1.0";
+const VERSION = "15.2.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -49,8 +49,20 @@ const ICONS = {
 const icon = (name) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
+// Opción theme_colors: los colores del tema de Home Assistant, claro u oscuro, en vez del azul noche.
+const PLAIN_STYLE = `
+  :host(.plain) { --bg: none; --ink: var(--primary-text-color, #e1e1e1); --text: var(--primary-text-color, #e1e1e1); --muted: var(--secondary-text-color, #9b9b9b);
+    --paper: var(--ha-card-background, var(--card-background-color, #1c1c1c)); --cloud: var(--secondary-text-color, #9b9b9b); --air: var(--secondary-text-color, #9b9b9b); --blue: var(--primary-color, #03a9f4);
+    --panel: color-mix(in srgb, var(--ink) 5%, transparent); }
+  :host(.plain) ha-card { border-radius: var(--ha-card-border-radius, 12px); }
+  :host(.plain) .root { box-shadow: none; }
+  :host(.plain) :is(input, select) { color-scheme: inherit; }
+`;
+const applyTheme = (card, config) => card.classList.toggle("plain", Boolean(config.theme_colors));
+const THEME_FIELD = { name: "theme_colors", selector: { boolean: {} } };
+
 const STYLE = `
-  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --ink: #fff; --text: #f1f5f9; --paper: #1b2a3f; --cloud: #cbd5e1; --panel: #ffffff0f;
     --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --blue: #38bdf8; --amber: #fbbf24; --green: #34d399; --red: #f87171; }
   ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
@@ -58,9 +70,9 @@ const STYLE = `
   button:disabled { cursor: not-allowed; opacity: .5; }
   svg { display: block; }
   .root { position: relative; overflow: hidden; height: 100%; box-sizing: border-box; align-content: start; padding: 16px;
-    border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14; background: var(--bg);
+    border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); background: var(--bg);
     display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
-    color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+    color: var(--text); font-size: 14px; line-height: 1.300; }
 
   .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .head > div:first-child { min-width: 0; }
@@ -77,8 +89,8 @@ const STYLE = `
   .dial { position: relative; flex: none; width: 188px; height: 188px; }
   .dial > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   .dial circle { fill: none; stroke-linecap: round; }
-  .groove { stroke: #ffffff1c; stroke-width: 13; stroke-dasharray: ${ARC} ${TURN}; }
-  .ticks { stroke: #ffffff40; stroke-width: 5; stroke-linecap: butt !important; }
+  .groove { stroke: color-mix(in srgb, var(--ink) 11%, transparent); stroke-width: 13; stroke-dasharray: ${ARC} ${TURN}; }
+  .ticks { stroke: color-mix(in srgb, var(--ink) 25%, transparent); stroke-width: 5; stroke-linecap: butt !important; }
   .arc { stroke: var(--blue); stroke-width: 13; stroke-dasharray: 0 ${TURN}; filter: drop-shadow(0 0 5px #38bdf880); transition: stroke-dasharray .9s ease-out; }
   .comet { display: none; stroke: #fff; stroke-width: 5; stroke-dasharray: 26 ${TURN}; filter: drop-shadow(0 0 5px #fff); }
   .pumping .comet { display: block; animation: run 3.200s ease-in-out infinite; }
@@ -109,13 +121,13 @@ const STYLE = `
   .ph b { font-size: 18px; font-weight: 700; color: var(--tone); font-variant-numeric: tabular-nums; }
   .ph .note { padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 700; color: var(--tone); background: color-mix(in srgb, var(--tone) 18%, transparent); }
   .track { position: relative; height: 8px; margin-top: 10px; border-radius: 4px; }
-  .pin { position: absolute; top: -4px; width: 8px; height: 16px; margin-left: -4px; border-radius: 4px; background: #fff; box-shadow: 0 0 0 3px #1b2a3f; transition: left .8s ease-out; }
+  .pin { position: absolute; top: -4px; width: 8px; height: 16px; margin-left: -4px; border-radius: 4px; background: #fff; box-shadow: 0 0 0 3px var(--paper); transition: left .8s ease-out; }
   .limits { position: relative; height: 15px; margin-top: 7px; font-size: 12px; color: var(--muted); }
   .limits span { position: absolute; transform: translateX(-50%); }
 
-  .day { position: relative; height: 12px; border-radius: 6px; background: #ffffff1c; }
+  .day { position: relative; height: 12px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 11%, transparent); }
   .day i { position: absolute; top: 0; bottom: 0; border-radius: 6px; background: var(--blue); }
-  .now { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px #1b2a3f; }
+  .now { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px var(--paper); }
   .plan .label { margin-bottom: 9px; font-size: 13px; color: var(--muted); }
   .clock { position: relative; height: 15px; margin-top: 7px; font-size: 12px; color: var(--muted); }
   .clock span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
@@ -139,6 +151,7 @@ const STYLE = `
   @keyframes spin { to { transform: rotate(360deg); } }
   [hidden] { display: none !important; }
 
+${PLAIN_STYLE}
   @container (max-width: 335px) {
     .root { padding: 14px; }
     .main { flex-direction: column; }
@@ -217,6 +230,7 @@ class PiscinaCard extends HTMLElement {
     if (merged.target_hours <= 0) throw new Error("target_hours tiene que ser mayor que 0");
     merged.windows = PiscinaCard._parseSchedule(merged.schedule);
     this._config = merged;
+    applyTheme(this, this._config);
     this._render();
   }
 
@@ -264,7 +278,7 @@ class PiscinaCard extends HTMLElement {
     const entity = (name, domain) => ({ name, selector: { entity: { filter: { domain } } } });
     const number = (name, min, max, step) => ({ name, selector: { number: { min, max, step, mode: "box" } } });
     const labels = {
-      name: "Nombre", pump: "Motor", power: "Consumo del motor", light: "Luz", robot: "Robot limpiafondos",
+      theme_colors: "Colores del panel", name: "Nombre", pump: "Motor", power: "Consumo del motor", light: "Luz", robot: "Robot limpiafondos",
       temperature: "Temperatura del agua", ph: "pH", energy: "Consumo del motor hoy (kWh)", dose: "Nivel de pH-minus", surplus: "Excedente solar (W)", hours: "Horas de depuradora hoy",
       ph_min: "pH mínimo ideal", ph_max: "pH máximo ideal", target_hours: "Horas objetivo al día",
       stale_hours: "Avisar si la temperatura no cambia en (horas)", confirm_pump: "Pedir confirmación al tocar el motor",
@@ -290,6 +304,7 @@ class PiscinaCard extends HTMLElement {
         number("stale_hours", 1, 168, 1),
         number("surplus_min", 100, 20000, 100),
         { name: "confirm_pump", selector: { boolean: {} } },
+        THEME_FIELD,
       ],
       computeLabel: (field) => labels[field.name] ?? field.name,
     };
@@ -543,16 +558,16 @@ const POOL_ART = `<svg class="pool" viewBox="0 0 52 52" aria-hidden="true">
 </svg>`;
 
 const ENERGY_STYLE = `
-  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --ink: #fff; --text: #f1f5f9; --paper: #1b2a3f; --cloud: #cbd5e1; --panel: #ffffff0f;
     --bg: linear-gradient(160deg, #1b2a3f, #131e2e);
-    --solar: #fbbf24; --grid: #38bdf8; --home: #e2e8f0; --extra: #2dd4bf; --good: #6ee7b7; --warn: #fb923c; }
+    --solar: #fbbf24; --grid: #38bdf8; --home: var(--text); --extra: #2dd4bf; --good: #6ee7b7; --warn: #fb923c; }
   ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--home); outline-offset: 2px; border-radius: 14px; }
   svg { display: block; }
   .root { position: relative; isolation: isolate; overflow: hidden; height: 100%; box-sizing: border-box; align-content: start; padding: 16px;
-    border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14; background: var(--bg);
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+    border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); background: var(--bg);
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: var(--text); font-size: 14px; line-height: 1.300; }
 
   .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .head > div:first-child { min-width: 0; }
@@ -564,7 +579,7 @@ const ENERGY_STYLE = `
   .stage { position: relative; width: 100%; max-width: 420px; margin: 0 auto; aspect-ratio: 348 / 218; }
   .stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   .stage path { fill: none; stroke-linecap: round; }
-  .wire { stroke: #ffffff1f; stroke-width: 3; }
+  .wire { stroke: color-mix(in srgb, var(--ink) 12%, transparent); stroke-width: 3; }
   .flow { opacity: 0; stroke-width: 3; transition: opacity .6s; }
   .dots { opacity: 0; stroke: #fff; stroke-width: 5; stroke-dasharray: 0 25; }
   .on.flow { opacity: .75; }
@@ -575,7 +590,7 @@ const ENERGY_STYLE = `
   .solar-home, .solar-grid { stroke: var(--solar); } .grid-home { stroke: var(--grid); } .home-extra { stroke: var(--extra); }
   .dots { stroke: #fff; }
   .ring { fill: none; stroke-width: 10; }
-  .ring.base { stroke: #ffffff1c; }
+  .ring.base { stroke: color-mix(in srgb, var(--ink) 11%, transparent); }
   .ring.s { stroke: var(--solar); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--solar) 50%, transparent)); }
   .ring.g { stroke: var(--grid); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--grid) 50%, transparent)); }
   .ring.s, .ring.g { transition: stroke-dasharray .9s ease-out, stroke-dashoffset .9s ease-out; }
@@ -622,17 +637,17 @@ const ENERGY_STYLE = `
   .chart .area { fill: url(#energia-area); }
   .chart .prod { fill: none; stroke: var(--solar); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
   .chart .used { fill: none; stroke: var(--home); stroke-width: 1.500; vector-effect: non-scaling-stroke; stroke-linejoin: round; opacity: .85; }
-  .chart .now { position: absolute; top: 0; height: 84px; width: 1px; background: #ffffff59; }
+  .chart .now { position: absolute; top: 0; height: 84px; width: 1px; background: color-mix(in srgb, var(--ink) 35%, transparent); }
   .hours { position: relative; height: 15px; margin-top: 5px; font-size: 12px; color: var(--muted); }
   .hours span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
   .hours span:first-child { transform: none; }
   .hours span:last-child { transform: translateX(-100%); }
   .legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; margin-top: 8px; font-size: 12px; color: var(--muted); }
   .key::before { content: ""; display: inline-block; width: 12px; height: 3px; margin-right: 6px; border-radius: 2px; vertical-align: middle; background: var(--c); }
-  .past b { color: #f1f5f9; }
+  .past b { color: var(--text); }
 
   .array { display: flex; align-items: flex-end; gap: 5px; height: 46px; margin-top: 10px; }
-  .array i { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; border-radius: 5px; background: #ffffff12; overflow: hidden; }
+  .array i { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; border-radius: 5px; background: color-mix(in srgb, var(--ink) 7%, transparent); overflow: hidden; }
   .array i::before { content: ""; width: 100%; height: var(--h); border-radius: 5px; background: var(--solar); opacity: .9; transition: height .8s ease-out; }
   .array i.low { box-shadow: 0 0 0 2px var(--warn); }
   .array i.low::before { background: var(--warn); }
@@ -648,6 +663,7 @@ const ENERGY_STYLE = `
   .foot { margin-top: 8px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; font-size: 12px; color: var(--muted); }
   [hidden] { display: none !important; }
 
+${PLAIN_STYLE}
   @container (max-width: 335px) {
     .root { padding: 14px; }
     .node svg, .node i { width: 42px; height: 42px; padding: 10px; }
@@ -743,6 +759,7 @@ class EnergiaCard extends HTMLElement {
       return value.map((item) => (typeof item === "string" ? { entity: item } : item));
     };
     this._config = { name: "Energía", ...config, panels: list("panels"), devices: list("devices") };
+    applyTheme(this, this._config);
     for (const item of [...this._config.panels, ...this._config.devices]) {
       if (!item?.entity) throw new Error("Cada panel y cada aparato necesita su entity");
     }
@@ -777,7 +794,7 @@ class EnergiaCard extends HTMLElement {
 
   static getConfigForm() {
     const labels = {
-      name: "Nombre", solar: "Potencia de las placas", house: "Consumo de la casa", grid_import: "Potencia comprada a la red",
+      theme_colors: "Colores del panel", name: "Nombre", solar: "Potencia de las placas", house: "Consumo de la casa", grid_import: "Potencia comprada a la red",
       grid_export: "Potencia enviada a la red", panels: "Energía de hoy de cada panel", today: "Producido hoy (si no hay paneles)",
       yesterday: "Producido ayer", week: "Producido esta semana", earned: "Dinero compensado", paid: "Dinero pagado",
       fossil: "Origen fósil de la red (%)",
@@ -789,6 +806,7 @@ class EnergiaCard extends HTMLElement {
         ...["solar", "house", "grid_import", "grid_export"].map((name) => ({ name, selector: sensor(false) })),
         { name: "panels", selector: sensor(true) },
         ...["today", "yesterday", "week", "earned", "paid", "fossil"].map((name) => ({ name, selector: sensor(false) })),
+        THEME_FIELD,
       ],
       computeLabel: (field) => labels[field.name] ?? field.name,
     };
@@ -1156,16 +1174,16 @@ const heat = (t) => {
 const WINDS = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"];
 
 const WEATHER_STYLE = `
-  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --ink: #fff; --text: #f1f5f9; --paper: #1b2a3f; --cloud: #cbd5e1; --panel: #ffffff0f;
     --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --sun: #fbbf24; --blue: #38bdf8; --warn: #fb923c; }
   ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 14px; }
   svg { display: block; }
   .root { position: relative; overflow: hidden; height: 100%; box-sizing: border-box; align-content: start; padding: 16px;
-    border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14; background: var(--bg);
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
-  .i-sun, .i-bolt { stroke: var(--sun); } .i-moon { stroke: #fde68a; } .i-cloud { stroke: #cbd5e1; }
+    border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); background: var(--bg);
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: var(--text); font-size: 14px; line-height: 1.300; }
+  .i-sun, .i-bolt { stroke: var(--sun); } .i-moon { stroke: #fde68a; } .i-cloud { stroke: var(--cloud); }
   .i-rain { stroke: var(--blue); } .i-snow { stroke: #e0f2fe; stroke-width: 2.600; } .i-fog, .i-wind { stroke: #94a3b8; }
 
   .hero { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -1188,10 +1206,10 @@ const WEATHER_STYLE = `
 
   .compass { position: relative; flex: none; width: 138px; height: 138px; }
   .compass > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .rose { fill: #ffffff08; stroke: #ffffff1c; stroke-width: 1.500; }
-  .marks { fill: none; stroke: #ffffff4d; stroke-width: 5; }
+  .rose { fill: color-mix(in srgb, var(--ink) 3%, transparent); stroke: color-mix(in srgb, var(--ink) 11%, transparent); stroke-width: 1.500; }
+  .marks { fill: none; stroke: color-mix(in srgb, var(--ink) 30%, transparent); stroke-width: 5; }
   .compass text { fill: var(--muted); font-size: 11px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
-  .compass text.north { fill: #f1f5f9; }
+  .compass text.north { fill: var(--text); }
   .vane { transform-origin: 70px 70px; transition: transform 1s ease-out; }
   .vane .tip { fill: var(--blue); filter: drop-shadow(0 0 4px #38bdf8b3); }
   .breeze path { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 14 26; opacity: .4; animation: blow 3s linear infinite; }
@@ -1221,7 +1239,7 @@ const WEATHER_STYLE = `
   .chart .fill { fill: url(#tiempo-heat); opacity: .13; }
   .chart rect { fill: var(--blue); opacity: .75; }
   .peaks span { position: absolute; transform: translate(-50%, -100%); margin-top: -7px; font-size: 13px; font-weight: 700; white-space: nowrap; }
-  .peaks i { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px #1b2a3f; }
+  .peaks i { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 3px var(--paper); }
   .ticks { position: relative; height: 15px; margin-top: 6px; font-size: 12px; color: var(--muted); }
   .ticks span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
   .ticks span:first-child { transform: none; }
@@ -1233,10 +1251,11 @@ const WEATHER_STYLE = `
   .day .when { font-weight: 600; text-transform: capitalize; }
   .day .mm { font-size: 12px; color: var(--blue); white-space: nowrap; }
   .day .lo { color: var(--muted); text-align: right; } .day .hi { font-weight: 700; text-align: right; }
-  .bar { position: relative; height: 6px; border-radius: 3px; background: #ffffff14; }
+  .bar { position: relative; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
   .bar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
   [hidden] { display: none !important; }
 
+${PLAIN_STYLE}
   @container (max-width: 335px) {
     .root { padding: 14px; }
     .temp { gap: 4px; }
@@ -1324,6 +1343,7 @@ class TiempoCard extends HTMLElement {
       if (!Number.isFinite(merged[key])) throw new Error(`${key} tiene que ser un número`);
     }
     this._config = merged;
+    applyTheme(this, this._config);
     this._trend = null;
     this._trendAt = 0;
     this._stop();
@@ -1354,7 +1374,7 @@ class TiempoCard extends HTMLElement {
 
   static getConfigForm() {
     const labels = {
-      name: "Nombre", weather: "Tiempo actual", forecast: "Previsión (si es otra entidad)", temperature: "Temperatura", temperature_min: "Mínima de hoy",
+      theme_colors: "Colores del panel", name: "Nombre", weather: "Tiempo actual", forecast: "Previsión (si es otra entidad)", temperature: "Temperatura", temperature_min: "Mínima de hoy",
       temperature_max: "Máxima de hoy", humidity: "Humedad", pressure: "Presión", wind_speed: "Viento", wind_bearing: "Dirección del viento",
       wind_gust: "Racha máxima de hoy", rain: "Lluvia de hoy", days: "Días de previsión", stale_hours: "Avisar si la estación no cambia en (horas)",
     };
@@ -1364,6 +1384,7 @@ class TiempoCard extends HTMLElement {
       schema: [
         { name: "name", selector: { text: {} } }, entity("weather", "weather"), entity("forecast", "weather"),
         ...WEATHER_SENSORS.map((name) => entity(name, "sensor")), number("days", 0, 10), number("stale_hours", 1, 168),
+        THEME_FIELD,
       ],
       computeLabel: (field) => labels[field.name] ?? field.name,
     };
@@ -1620,15 +1641,15 @@ const DETECTIONS = [
 const LIVE_FEATURE = 2; // CameraEntityFeature.STREAM
 
 const CAMERAS_STYLE = `
-  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --ink: #fff; --text: #f1f5f9; --paper: #1b2a3f; --cloud: #cbd5e1; --panel: #ffffff0f;
     --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --blue: #38bdf8; --alert: #fbbf24; --good: #6ee7b7; }
   ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   svg { display: block; }
   .root { position: relative; overflow: hidden; height: 100%; box-sizing: border-box; align-content: start; padding: 16px;
-    border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14; background: var(--bg);
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+    border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); background: var(--bg);
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: var(--text); font-size: 14px; line-height: 1.300; }
 
   .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .name { flex: none; max-width: 60%; font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1636,7 +1657,7 @@ const CAMERAS_STYLE = `
     box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .status.alert { color: var(--alert); background: color-mix(in srgb, var(--alert) 15%, transparent); }
 
-  .stage { position: relative; overflow: hidden; border-radius: 14px; background: #0b1320; aspect-ratio: 16 / 9; }
+  .stage { position: relative; color: #f1f5f9; overflow: hidden; border-radius: 14px; background: #0b1320; aspect-ratio: 16 / 9; }
   .stage > img, .stage .live, .stage .open { position: absolute; inset: 0; width: 100%; height: 100%; }
   .stage > img { object-fit: cover; }
   .stage .live { --ha-card-background: transparent; --card-background-color: transparent; --ha-card-border-width: 0; --ha-card-border-radius: 0; --ha-card-box-shadow: none; pointer-events: none; }
@@ -1661,7 +1682,7 @@ const CAMERAS_STYLE = `
 
   .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
   .thumbs.few { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-  .thumb { position: relative; overflow: hidden; border-radius: 12px; aspect-ratio: 16 / 10; background: #0b1320; }
+  .thumb { position: relative; color: #f1f5f9; overflow: hidden; border-radius: 12px; aspect-ratio: 16 / 10; background: #0b1320; }
   .thumb img { width: 100%; height: 100%; object-fit: cover; opacity: .75; transition: opacity .3s; }
   .thumb.on img { opacity: 1; }
   .thumb::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(transparent 45%, #0b1320d9); }
@@ -1678,7 +1699,7 @@ const CAMERAS_STYLE = `
   .rows { display: grid; gap: 8px; margin-top: 11px; }
   .row { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 10px; width: 100%; }
   .row span { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .track { position: relative; height: 20px; border-radius: 6px; overflow: hidden; background: #ffffff0d; }
+  .track { position: relative; height: 20px; border-radius: 6px; overflow: hidden; background: color-mix(in srgb, var(--ink) 5%, transparent); }
   .track i { position: absolute; border-radius: 2px; min-width: 3px; transform: translateX(-1px); }
   .track .motion { top: 7px; bottom: 7px; background: #94a3b8; }
   .track .other { top: 4px; bottom: 4px; background: var(--blue); }
@@ -1688,9 +1709,10 @@ const CAMERAS_STYLE = `
   .legend span { display: flex; align-items: center; gap: 6px; }
   .legend i { width: 8px; height: 8px; border-radius: 3px; }
   .legend .motion { background: #94a3b8; } .legend .other { background: var(--blue); } .legend .alert { background: var(--alert); }
-  .legend b { color: #f1f5f9; font-weight: 600; }
+  .legend b { color: var(--text); font-weight: 600; }
   [hidden] { display: none !important; }
 
+${PLAIN_STYLE}
   @container (max-width: 335px) { .root { padding: 14px; } .line { display: block; } .last { text-align: left; } }
   @media (prefers-reduced-motion: reduce) { .badge i { animation: none; } }
 `;
@@ -1738,6 +1760,7 @@ class CamarasCard extends HTMLElement {
     merged.refresh = Number(merged.refresh);
     if (!(merged.refresh >= 2)) throw new Error("refresh tiene que ser un número de segundos, 2 como mínimo");
     this._config = merged;
+    applyTheme(this, this._config);
     this._selected = Math.min(this._selected ?? 0, cameras.length - 1);
     this._events = null;
     this._historyAt = 0;
@@ -1784,7 +1807,7 @@ class CamarasCard extends HTMLElement {
 
   static getConfigForm() {
     const labels = {
-      name: "Nombre", cameras: "Cámaras", live: "Vídeo en directo en la imagen grande",
+      theme_colors: "Colores del panel", name: "Nombre", cameras: "Cámaras", live: "Vídeo en directo en la imagen grande",
       follow: "Cambiar sola a la cámara que detecta a alguien", refresh: "Segundos entre imágenes",
     };
     const entity = (label, domain) => ({ label, selector: { entity: { filter: { domain } } } });
@@ -1799,6 +1822,7 @@ class CamarasCard extends HTMLElement {
         } } } },
         { name: "live", selector: { boolean: {} } }, { name: "follow", selector: { boolean: {} } },
         { name: "refresh", selector: { number: { min: 2, max: 300, step: 1, mode: "box" } } },
+        THEME_FIELD,
       ],
       computeLabel: (field) => labels[field.name] ?? field.name,
     };
@@ -2137,7 +2161,7 @@ const SEND_MS = 900;
 const HOLD_MS = 15000;
 
 const CLIMATE_STYLE = `
-  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --ink: #fff; --text: #f1f5f9; --paper: #1b2a3f; --cloud: #cbd5e1; --panel: #ffffff0f;
     --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --hot: #fb923c; --cold: #38bdf8; --air: #cbd5e1; }
   ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
@@ -2145,44 +2169,44 @@ const CLIMATE_STYLE = `
   button:disabled { cursor: not-allowed; opacity: .4; }
   svg { display: block; }
   .root { position: relative; overflow: hidden; height: 100%; box-sizing: border-box; align-content: start; padding: 16px;
-    border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14; background: var(--bg); --tone: #64748b;
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+    border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); background: var(--bg); --tone: #64748b;
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: var(--text); font-size: 14px; line-height: 1.300; }
   .hot { --tone: var(--hot); } .cold { --tone: var(--cold); } .air { --tone: var(--air); }
 
   .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .name { min-width: 0; font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .outdoor { flex: none; padding: 5px 11px; border-radius: 99px; font-size: 13px; color: var(--muted); background: var(--panel); }
-  .outdoor b { color: #f1f5f9; }
+  .outdoor b { color: var(--text); }
 
   .zones { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
   .zones:where(:has(> :nth-child(4):last-child)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .zone { min-width: 0; padding: 9px 12px; border-radius: 14px; background: var(--panel); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-items: center; --tone: #64748b; }
   .zone.hot { --tone: var(--hot); } .zone.cold { --tone: var(--cold); } .zone.air { --tone: var(--air); }
-  .zone.on { box-shadow: inset 0 0 0 2px #e2e8f0; }
+  .zone.on { box-shadow: inset 0 0 0 2px var(--text); }
   .zone span { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .zone b { grid-row: span 2; font-size: 18px; font-variant-numeric: tabular-nums; }
   .zone small { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
   .zone small::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
 
   .control { display: flex; align-items: center; justify-content: center; gap: 14px; margin-bottom: -26px; }
-  .step { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: #ffffff17; transition: background .2s; }
-  .step:not(:disabled):active { background: #ffffff33; }
+  .step { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 9%, transparent); transition: background .2s; }
+  .step:not(:disabled):active { background: color-mix(in srgb, var(--ink) 20%, transparent); }
   .step svg { width: 22px; height: 22px; }
   .dial { position: relative; flex: 0 1 204px; min-width: 0; aspect-ratio: 1; border-radius: 50%; text-align: center; }
   .dial > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
   .dial path { fill: none; stroke-width: 11; stroke-linecap: round; }
-  .dial .track { stroke: #ffffff17; }
+  .dial .track { stroke: color-mix(in srgb, var(--ink) 9%, transparent); }
   .dial .span { stroke: var(--tone); opacity: .85; }
   .working .dial .span { animation: breathe 2.600s ease-in-out infinite; filter: drop-shadow(0 0 7px var(--tone)); }
   @keyframes breathe { 50% { opacity: .4; } }
-  .dial .now { fill: #f1f5f9; }
-  .dial .goal { fill: #17243a; stroke: var(--tone); stroke-width: 5; }
+  .dial .now { fill: var(--text); }
+  .dial .goal { fill: var(--paper); stroke: var(--tone); stroke-width: 5; }
   .face { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; }
   .face small { font-size: 14px; font-weight: 600; color: var(--tone); }
   .face small.calm { color: var(--muted); }
   .face b { font-size: 46px; line-height: 1.100; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
   .face span { color: var(--muted); }
-  .face span i { font-style: normal; font-weight: 700; font-size: 16px; color: #f1f5f9; font-variant-numeric: tabular-nums; }
+  .face span i { font-style: normal; font-weight: 700; font-size: 16px; color: var(--text); font-variant-numeric: tabular-nums; }
   .hint { margin-top: 2px; text-align: center; font-size: 13px; color: var(--muted); }
   .notice { padding: 9px 13px; border-radius: 12px; font-weight: 600; color: var(--hot); background: color-mix(in srgb, var(--hot) 14%, transparent); }
 
@@ -2191,12 +2215,12 @@ const CLIMATE_STYLE = `
   .modes.many { gap: 5px; }
   .many .mode { padding: 8px 0; font-size: 11px; }
   .mode svg { width: 21px; height: 21px; }
-  .mode.on { color: #f1f5f9; background: #ffffff24; }
+  .mode.on { color: var(--text); background: color-mix(in srgb, var(--ink) 14%, transparent); }
   .mode.on.hot, .mode.on.cold { color: var(--tone); background: color-mix(in srgb, var(--tone) 20%, transparent); }
   .option { display: grid; grid-template-columns: 82px minmax(0, 1fr); align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
   .choices { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; padding: 3px; border-radius: 12px; background: var(--panel); }
   .choices button { padding: 6px 2px; border-radius: 9px; text-align: center; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-  .choices button.on { color: #f1f5f9; background: #ffffff24; }
+  .choices button.on { color: var(--text); background: color-mix(in srgb, var(--ink) 14%, transparent); }
 
   .panel { padding: 12px 13px; border-radius: 14px; background: var(--panel); min-width: 0; }
   .line { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
@@ -2205,16 +2229,17 @@ const CLIMATE_STYLE = `
   .chart { position: relative; height: 86px; margin-top: 24px; }
   .chart svg { width: 100%; height: 100%; overflow: visible; }
   .chart path { fill: none; vector-effect: non-scaling-stroke; }
-  .chart .curve { stroke: #e2e8f0; stroke-width: 2.500; stroke-linejoin: round; stroke-linecap: round; }
+  .chart .curve { stroke: var(--text); stroke-width: 2.500; stroke-linejoin: round; stroke-linecap: round; }
   .chart .target { stroke: var(--muted); stroke-width: 1.500; stroke-dasharray: 4 4; }
   .chart rect { fill: var(--tone); opacity: .28; }
   .peaks span { position: absolute; transform: translate(-50%, -100%); margin-top: -7px; font-size: 13px; font-weight: 700; white-space: nowrap; }
   .peaks .low { transform: translateX(-50%); margin-top: 6px; }
-  .peaks i { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px #1b2a3f; }
+  .peaks i { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 3px var(--paper); }
   .ticks { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; color: var(--muted); }
   .key { margin-top: 5px; font-size: 12px; color: var(--muted); }
   [hidden] { display: none !important; }
 
+${PLAIN_STYLE}
   @container (max-width: 335px) {
     .root { padding: 14px; }
     .control { gap: 8px; }
@@ -2292,6 +2317,7 @@ class ClimaCard extends HTMLElement {
     if (zones.some((z) => !z?.entity?.startsWith?.("climate."))) throw new Error("Cada elemento de zones necesita una entidad climate");
     if (zones.some((z) => ["current_factor", "target_factor", "step"].some((key) => z[key] !== undefined && !(Number.isFinite(z[key]) && z[key] > 0)))) throw new Error("current_factor, target_factor y step deben ser números mayores que cero");
     this._config = { name: "Climatización", ...config, zones };
+    applyTheme(this, this._config);
     this._selected = Math.min(this._selected ?? 0, zones.length - 1);
     this._history.clear();
     this.shadowRoot.querySelector(".zones").replaceChildren(...zones.map((_, index) => {
@@ -2330,7 +2356,7 @@ class ClimaCard extends HTMLElement {
   }
 
   static getConfigForm() {
-    const labels = { name: "Nombre", zones: "Termostatos", outdoor: "Temperatura exterior" };
+    const labels = { theme_colors: "Colores del panel", name: "Nombre", zones: "Termostatos", outdoor: "Temperatura exterior" };
     return {
       schema: [
         { name: "name", selector: { text: {} } },
@@ -2338,6 +2364,7 @@ class ClimaCard extends HTMLElement {
           entity: { label: "Termostato", required: true, selector: { entity: { filter: { domain: "climate" } } } }, name: { label: "Nombre", selector: { text: {} } },
         } } } },
         { name: "outdoor", selector: { entity: { filter: { domain: "sensor", device_class: "temperature" } } } },
+        THEME_FIELD,
       ],
       computeLabel: (field) => labels[field.name] ?? field.name,
     };
@@ -2642,7 +2669,7 @@ const LIGHT_HOLD_MS = 8000;
 const LONG_PRESS_MS = 500;
 
 const LIGHTS_STYLE = `
-  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --ink: #fff; --text: #f1f5f9; --paper: #1b2a3f; --cloud: #cbd5e1; --panel: #ffffff0f;
     --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --lit: #fbbf24; --warn: #fb923c; --blue: #38bdf8; }
   ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
@@ -2650,15 +2677,15 @@ const LIGHTS_STYLE = `
   button:disabled { cursor: not-allowed; }
   svg { display: block; }
   .root { position: relative; overflow: hidden; height: 100%; box-sizing: border-box; align-content: start; padding: 16px;
-    border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14; background: var(--bg);
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+    border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); background: var(--bg);
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: var(--text); font-size: 14px; line-height: 1.300; }
 
   .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .title { min-width: 0; }
   .name { font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .summary { font-size: 13px; color: var(--muted); }
   .summary.on { color: var(--lit); font-weight: 600; }
-  .alloff { flex: none; display: flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 99px; font-size: 13px; font-weight: 600; background: #ffffff1f; transition: opacity .3s; }
+  .alloff { flex: none; display: flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 99px; font-size: 13px; font-weight: 600; background: color-mix(in srgb, var(--ink) 12%, transparent); transition: opacity .3s; }
   .alloff svg { width: 17px; height: 17px; }
   .alloff:disabled { opacity: .35; }
   .notice { padding: 9px 13px; border-radius: 12px; font-weight: 600; color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
@@ -2673,22 +2700,22 @@ const LIGHTS_STYLE = `
   .toggle { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 0 10px; width: 100%; padding: 11px 12px;
     touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .toggle:not(:disabled):active .bulb { transform: scale(.92); }
-  .bulb { grid-row: span 2; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #ffffff14; color: #94a3b8; transition: background .4s, color .4s, transform .15s; --mdc-icon-size: 21px; }
+  .bulb { grid-row: span 2; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 8%, transparent); color: #94a3b8; transition: background .4s, color .4s, transform .15s; --mdc-icon-size: 21px; }
   .bulb svg { width: 21px; height: 21px; }
   .on .bulb { background: var(--glow); color: #1b2a3f; animation: glow 3.500s ease-in-out infinite; }
   @keyframes glow { 0%, 100% { box-shadow: 0 0 8px color-mix(in srgb, var(--glow) 40%, transparent); } 50% { box-shadow: 0 0 20px color-mix(in srgb, var(--glow) 75%, transparent); } }
   .toggle b { align-self: end; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .toggle small { align-self: start; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .on .toggle small { color: #e2e8f0; }
+  .on .toggle small { color: var(--text); }
   .on.long .toggle small { color: var(--warn); font-weight: 600; }
   .gone { opacity: .5; }
 
   .dimmer { display: block; padding: 0 12px 12px; }
   input { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 26px; margin: 0; background: none; cursor: pointer; touch-action: pan-y; border-radius: 8px; }
-  input::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--fill) var(--level), #ffffff1f var(--level)); }
-  input::-moz-range-track { height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--fill) var(--level), #ffffff1f var(--level)); }
-  input::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -6px; border-radius: 50%; background: #f1f5f9; box-shadow: 0 1px 5px #0008; }
-  input::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: #f1f5f9; box-shadow: 0 1px 5px #0008; }
+  input::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--fill) var(--level), color-mix(in srgb, var(--ink) 12%, transparent) var(--level)); }
+  input::-moz-range-track { height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--fill) var(--level), color-mix(in srgb, var(--ink) 12%, transparent) var(--level)); }
+  input::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -6px; border-radius: 50%; background: var(--text); box-shadow: 0 1px 5px #0008; }
+  input::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--text); box-shadow: 0 1px 5px #0008; }
   .tile { --fill: #64748b; } .tile.on { --fill: var(--glow); }
   [hidden] { display: none !important; }
 
@@ -2697,6 +2724,7 @@ const LIGHTS_STYLE = `
     .toggle { grid-template-columns: 32px minmax(0, 1fr); gap: 0 8px; padding: 10px 9px; }
     .bulb { width: 32px; height: 32px; }
   }
+${PLAIN_STYLE}
   @container (max-width: 300px) { .tiles { grid-template-columns: minmax(0, 1fr); } }
   @media (prefers-reduced-motion: reduce) { .on .bulb { animation: none; } }
 `;
@@ -2753,6 +2781,7 @@ class LucesCard extends HTMLElement {
     merged.long_hours = Number(merged.long_hours);
     if (!Number.isFinite(merged.long_hours)) throw new Error("long_hours tiene que ser un número");
     this._config = merged;
+    applyTheme(this, this._config);
     this._build();
     this._render();
   }
@@ -2782,7 +2811,7 @@ class LucesCard extends HTMLElement {
   }
 
   static getConfigForm() {
-    const labels = { name: "Nombre", lights: "Luces", all_off: "Botón de apagar todas", long_hours: "Avisar si lleva encendida (horas; 0 para no avisar)" };
+    const labels = { theme_colors: "Colores del panel", name: "Nombre", lights: "Luces", all_off: "Botón de apagar todas", long_hours: "Avisar si lleva encendida (horas; 0 para no avisar)" };
     return {
       schema: [
         { name: "name", selector: { text: {} } },
@@ -2792,6 +2821,7 @@ class LucesCard extends HTMLElement {
         } } } },
         { name: "all_off", selector: { boolean: {} } },
         { name: "long_hours", selector: { number: { min: 0, max: 72, step: 1, mode: "box" } } },
+        THEME_FIELD,
       ],
       computeLabel: (field) => labels[field.name] ?? field.name,
     };
@@ -2970,15 +3000,15 @@ const DAY_ICONS = {
 };
 
 const DAY_STYLE = `
-  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --ink: #fff; --text: #f1f5f9; --paper: #1b2a3f; --cloud: #cbd5e1; --panel: #ffffff0f;
     --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --ok: #34d399; --warn: #fb923c; --blue: #38bdf8; }
   ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   button:disabled { cursor: not-allowed; opacity: .4; }
   svg { display: block; }
-  .root { height: 100%; box-sizing: border-box; align-content: start; padding: 16px; border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14;
-    background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+  .root { height: 100%; box-sizing: border-box; align-content: start; padding: 16px; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
+    background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: var(--text); font-size: 14px; line-height: 1.300; }
   .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
   .name { font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .date { flex: none; font-size: 13px; color: var(--muted); }
@@ -3005,14 +3035,14 @@ const DAY_STYLE = `
   .now .what small { color: var(--ok); font-weight: 600; }
   .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
   .day { display: grid; justify-items: center; align-content: start; gap: 2px; padding: 6px 0 7px; border-radius: 10px; font-size: 12px; color: var(--muted); }
-  .day b { font-size: 14px; font-weight: 600; color: #e2e8f0; }
-  .day.current { background: #ffffff1a; }
+  .day b { font-size: 14px; font-weight: 600; color: var(--text); }
+  .day.current { background: color-mix(in srgb, var(--ink) 10%, transparent); }
   .marks { display: flex; gap: 3px; height: 8px; margin-top: 3px; }
   .marks i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
 
   .people { display: flex; flex-wrap: wrap; gap: 8px; }
   .person { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: 100%; padding: 6px 14px 6px 6px; border-radius: 99px; background: var(--panel); }
-  .face { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #ffffff1f center / cover; font-weight: 700; box-shadow: 0 0 0 2px #64748b; }
+  .face { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 12%, transparent) center / cover; font-weight: 700; box-shadow: 0 0 0 2px #64748b; }
   .person.home .face { box-shadow: 0 0 0 2px var(--ok); }
   .person div { min-width: 0; }
   .person b, .person small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3026,7 +3056,7 @@ const DAY_STYLE = `
   .bar span { flex: none; font-size: 13px; color: var(--muted); }
   .items { display: grid; }
   .item { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 11px; width: 100%; padding: 8px 0; }
-  .item + .item { border-top: 1px solid #ffffff12; }
+  .item + .item { border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); }
   .tick { display: grid; place-items: center; box-sizing: border-box; width: 24px; height: 24px; border: 2px solid #7d8ea6; border-radius: 50%; color: transparent; transition: background .25s, border-color .25s; }
   .tick svg { width: 17px; height: 17px; stroke-width: 2.800; }
   .item span:last-child { overflow-wrap: anywhere; transition: color .25s; }
@@ -3035,11 +3065,12 @@ const DAY_STYLE = `
   .links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; }
   .links button { padding: 5px 0; font-size: 13px; font-weight: 600; color: var(--blue); }
   form { display: grid; grid-template-columns: minmax(0, 1fr) 40px; gap: 8px; margin: 0; }
-  input { font: inherit; font-size: 16px; color: inherit; box-sizing: border-box; width: 100%; height: 40px; padding: 0 13px; border: 0; border-radius: 12px; background: #ffffff14; }
+  input { font: inherit; font-size: 16px; color: inherit; box-sizing: border-box; width: 100%; height: 40px; padding: 0 13px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
   input::placeholder { color: var(--muted); opacity: 1; }
-  .add { display: grid; place-items: center; height: 40px; border-radius: 12px; background: #ffffff1f; }
+  .add { display: grid; place-items: center; height: 40px; border-radius: 12px; background: color-mix(in srgb, var(--ink) 12%, transparent); }
   .add svg { width: 21px; height: 21px; }
   [hidden] { display: none !important; }
+${PLAIN_STYLE}
   @container (max-width: 335px) { .root { padding: 14px; } .can, .can:not(:only-child) { width: 34px; height: 42px; } .what b { font-size: 16px; } }
   @media (prefers-reduced-motion: reduce) { .today .can { animation: none; } }
 `;
@@ -3093,6 +3124,7 @@ class DiaCard extends HTMLElement {
     if (!(max >= 1)) throw new Error("max_items tiene que ser un número mayor que cero");
     const before = this._config;
     this._config = { name: "Día a día", ...config, people, max_items: max };
+    applyTheme(this, this._config);
     if (before?.bins !== config.bins) this._events = null;
     if (before?.list !== config.list) { this._items = null; this._unsubscribe(); }
     this._binsAt = 0;
@@ -3127,7 +3159,7 @@ class DiaCard extends HTMLElement {
   }
 
   static getConfigForm() {
-    const labels = { name: "Nombre", bins: "Calendario de basuras", list: "Lista", list_name: "Título de la lista", max_items: "Cosas a la vista", people: "Personas" };
+    const labels = { theme_colors: "Colores del panel", name: "Nombre", bins: "Calendario de basuras", list: "Lista", list_name: "Título de la lista", max_items: "Cosas a la vista", people: "Personas" };
     return {
       schema: [
         { name: "name", selector: { text: {} } },
@@ -3138,6 +3170,7 @@ class DiaCard extends HTMLElement {
         { name: "people", selector: { object: { multiple: true, label_field: "name", description_field: "entity", fields: {
           entity: { label: "Persona", required: true, selector: { entity: { filter: { domain: ["person", "device_tracker"] } } } }, name: { label: "Nombre", selector: { text: {} } },
         } } } },
+        THEME_FIELD,
       ],
       computeLabel: (field) => labels[field.name] ?? field.name,
     };
@@ -3441,15 +3474,15 @@ const OPENINGS = ["door", "window", "opening", "garage_door"];
 const MOVEMENTS = ["motion", "occupancy", "presence", "moving", "vibration", "sound"];
 
 const ALARM_STYLE = `
-  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --ink: #fff; --text: #f1f5f9; --paper: #1b2a3f; --cloud: #cbd5e1; --panel: #ffffff0f;
     --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --ok: #34d399; --warn: #fbbf24; --bad: #f87171; --blue: #38bdf8; }
   ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   button:disabled { cursor: not-allowed; opacity: .4; }
   svg { display: block; }
-  .root { height: 100%; box-sizing: border-box; align-content: start; padding: 16px; border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14;
-    background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; --tone: #94a3b8; }
+  .root { height: 100%; box-sizing: border-box; align-content: start; padding: 16px; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
+    background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: var(--text); font-size: 14px; line-height: 1.300; --tone: #94a3b8; }
   .root.armed { --tone: var(--ok); } .root.wait { --tone: var(--warn); } .root.alert { --tone: var(--bad); }
   .root.alert { box-shadow: inset 0 0 0 2px var(--bad); }
   .hero { display: flex; align-items: center; gap: 15px; width: 100%; }
@@ -3471,9 +3504,9 @@ const ALARM_STYLE = `
   .notice { padding: 10px 13px; border-radius: 12px; font-weight: 600; overflow-wrap: anywhere; color: var(--warn); background: color-mix(in srgb, var(--warn) 13%, transparent); }
   .notice.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
   .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
-  .modes button, .key { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; padding: 11px 8px; border-radius: 13px; background: #ffffff1a; font-weight: 600; transition: background .2s; }
+  .modes button, .key { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; padding: 11px 8px; border-radius: 13px; background: color-mix(in srgb, var(--ink) 10%, transparent); font-weight: 600; transition: background .2s; }
   .modes button svg { width: 20px; height: 20px; }
-  .modes button:not(:disabled):active, .key:active { background: #ffffff33; }
+  .modes button:not(:disabled):active, .key:active { background: color-mix(in srgb, var(--ink) 20%, transparent); }
   .modes .sure { background: var(--warn); color: #17222f; }
 
   .pad { display: grid; gap: 8px; padding: 13px; border-radius: 15px; background: var(--panel); }
@@ -3483,11 +3516,11 @@ const ALARM_STYLE = `
   .keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .key { font-size: 18px; } .key svg { width: 22px; height: 22px; }
   .key.go { background: var(--blue); color: #10202f; font-size: 15px; }
-  input { font: inherit; font-size: 16px; color: inherit; box-sizing: border-box; width: 100%; height: 42px; padding: 0 13px; border: 0; border-radius: 12px; background: #ffffff1a; }
+  input { font: inherit; font-size: 16px; color: inherit; box-sizing: border-box; width: 100%; height: 42px; padding: 0 13px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
 
   .panel { padding: 4px 13px; border-radius: 15px; background: var(--panel); }
   .row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 9px 0; }
-  .row + .row { border-top: 1px solid #ffffff12; }
+  .row + .row { border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); }
   .row svg { width: 21px; height: 21px; color: #94a3b8; }
   .row b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row span { font-size: 13px; color: var(--muted); }
@@ -3500,6 +3533,7 @@ const ALARM_STYLE = `
   .log time { color: var(--muted); font-variant-numeric: tabular-nums; }
   .log span { overflow-wrap: anywhere; } .log .bad { color: var(--bad); font-weight: 600; }
   [hidden] { display: none !important; }
+${PLAIN_STYLE}
   @container (max-width: 335px) { .root { padding: 14px; } .badge { width: 54px; height: 54px; } .badge svg { width: 30px; height: 30px; } .texts b { font-size: 18px; } .hero { gap: 11px; } }
   @media (prefers-reduced-motion: reduce) { .badge::after { animation: none !important; } }
 `;
@@ -3562,6 +3596,7 @@ class AlarmaCard extends HTMLElement {
     const events = list("events");
     if ([...sensors, ...events].some((s) => !/^(binary_sensor|lock|cover)\./.test(s?.entity ?? ""))) throw new Error("Cada elemento de sensors y events necesita una entidad binary_sensor, lock o cover");
     this._config = { name: "Alarma", log: true, ...config, sensors, events };
+    applyTheme(this, this._config);
     this._log = null;
     this._logStamp = "";
     this._closePad();
@@ -3599,7 +3634,7 @@ class AlarmaCard extends HTMLElement {
   }
 
   static getConfigForm() {
-    const labels = { entity: "Alarma", name: "Nombre", sensors: "Puertas y sensores a la vista", events: "Solo para las últimas 24 horas (cámaras…)", log: "Mostrar las últimas 24 horas" };
+    const labels = { theme_colors: "Colores del panel", entity: "Alarma", name: "Nombre", sensors: "Puertas y sensores a la vista", events: "Solo para las últimas 24 horas (cámaras…)", log: "Mostrar las últimas 24 horas" };
     const list = { object: { multiple: true, label_field: "name", description_field: "entity", fields: {
       entity: { label: "Sensor", required: true, selector: { entity: { filter: { domain: ["binary_sensor", "lock", "cover"] } } } }, name: { label: "Nombre", selector: { text: {} } },
     } } };
@@ -3607,6 +3642,7 @@ class AlarmaCard extends HTMLElement {
       schema: [
         { name: "entity", required: true, selector: { entity: { filter: { domain: "alarm_control_panel" } } } },
         { name: "name", selector: { text: {} } }, { name: "sensors", selector: list }, { name: "events", selector: list }, { name: "log", selector: { boolean: {} } },
+        THEME_FIELD,
       ],
       computeLabel: (field) => labels[field.name] ?? field.name,
     };
@@ -3917,14 +3953,14 @@ const HEALTH_NAMES = {
 };
 
 const HEALTH_STYLE = `
-  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --ink: #fff; --text: #f1f5f9; --paper: #1b2a3f; --cloud: #cbd5e1; --panel: #ffffff0f;
     --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --ok: #34d399; --warn: #fbbf24; --blue: #38bdf8; }
   ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   svg { display: block; }
-  .root { height: 100%; box-sizing: border-box; align-content: start; padding: 16px; border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14;
-    background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; --tone: var(--ok); }
+  .root { height: 100%; box-sizing: border-box; align-content: start; padding: 16px; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
+    background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: var(--text); font-size: 14px; line-height: 1.300; --tone: var(--ok); }
   .root.warn { --tone: var(--warn); }
   .head { display: grid; grid-template-columns: minmax(0, 1fr) 116px; align-items: center; gap: 12px; }
   .head small, .head b, .head span { display: block; }
@@ -3942,20 +3978,21 @@ const HEALTH_STYLE = `
   .tile b { font-size: 21px; line-height: 1.100; color: #cbd5e1; font-variant-numeric: tabular-nums; }
   .tile.some svg, .tile.some b { color: var(--warn); }
   .tile.update.some svg, .tile.update.some b { color: var(--blue); }
-  .tile[aria-pressed="true"] { background: #ffffff24; color: #f1f5f9; box-shadow: inset 0 0 0 1px #ffffff2e; }
+  .tile[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 14%, transparent); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent); }
 
   .list { padding: 4px 13px; border-radius: 15px; background: var(--panel); }
   .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 10px; width: 100%; padding: 9px 0; }
-  .line + .line { border-top: 1px solid #ffffff12; }
+  .line + .line { border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); }
   .row b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row span { font-size: 13px; color: var(--muted); }
   .row .strong { font-weight: 600; color: var(--warn); }
   .row em { grid-column: 1 / -1; font-style: normal; font-size: 13px; color: var(--muted); }
   .inner { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 11px; }
-  .inner button { max-width: 100%; box-sizing: border-box; padding: 5px 11px; border-radius: 99px; background: #ffffff17; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .more { padding: 9px 0; width: 100%; font-size: 13px; font-weight: 600; color: var(--blue); border-top: 1px solid #ffffff12; }
+  .inner button { max-width: 100%; box-sizing: border-box; padding: 5px 11px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 9%, transparent); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .more { padding: 9px 0; width: 100%; font-size: 13px; font-weight: 600; color: var(--blue); border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); }
   .fine { padding: 12px 0; color: var(--muted); }
   [hidden] { display: none !important; }
+${PLAIN_STYLE}
   @container (max-width: 335px) { .root { padding: 14px; } .head { grid-template-columns: minmax(0, 1fr) 80px; } .head b { font-size: 18px; } }
   @media (prefers-reduced-motion: reduce) { .beat .run { animation: none; stroke-dasharray: none; } }
 `;
@@ -4008,6 +4045,7 @@ class SaludCard extends HTMLElement {
     if (!Number.isFinite(low)) throw new Error("battery tiene que ser un número");
     const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
     this._config = { name: "Salud de la casa", phones: false, updates: true, ...config, watch, battery: low, ignore: list(config?.ignore), ignore_integrations: list(config?.ignore_integrations) };
+    applyTheme(this, this._config);
     this._frozen = null;
     this._watchAt = 0;
     this._update(true);
@@ -4035,7 +4073,7 @@ class SaludCard extends HTMLElement {
 
   static getConfigForm() {
     const labels = {
-      name: "Nombre", battery: "Avisar con la pila por debajo de (%)", watch: "Sensores que deberían cambiar", ignore: "No contar estos aparatos",
+      theme_colors: "Colores del panel", name: "Nombre", battery: "Avisar con la pila por debajo de (%)", watch: "Sensores que deberían cambiar", ignore: "No contar estos aparatos",
       ignore_integrations: "No contar estos servicios (por ejemplo: cast)", phones: "Contar también la batería de los móviles", updates: "Mostrar las actualizaciones",
     };
     return {
@@ -4049,6 +4087,7 @@ class SaludCard extends HTMLElement {
         { name: "ignore", selector: { entity: { multiple: true } } },
         { name: "ignore_integrations", selector: { text: { multiple: true } } },
         { name: "phones", selector: { boolean: {} } }, { name: "updates", selector: { boolean: {} } },
+        THEME_FIELD,
       ],
       computeLabel: (field) => labels[field.name] ?? field.name,
     };
@@ -4278,14 +4317,14 @@ const WIFI_ICONS = {
 };
 
 const WIFI_STYLE = `
-  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --ink: #fff; --text: #f1f5f9; --paper: #1b2a3f; --cloud: #cbd5e1; --panel: #ffffff0f;
     --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --ok: #34d399; --warn: #fbbf24; --blue: #38bdf8; --off: #64748b; }
   ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 10px; }
   svg { display: block; }
-  .root { height: 100%; box-sizing: border-box; align-content: start; padding: 16px; border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14;
-    background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+  .root { height: 100%; box-sizing: border-box; align-content: start; padding: 16px; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
+    background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: var(--text); font-size: 14px; line-height: 1.300; }
   .name { font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .summary { color: var(--muted); }
   .summary.warn { color: var(--warn); font-weight: 600; }
@@ -4298,7 +4337,7 @@ const WIFI_STYLE = `
   .node.up svg { box-shadow: 0 0 16px color-mix(in srgb, var(--tone) 35%, transparent); }
   .node b { display: block; font-weight: 700; }
   .node small { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; }
-  .link { flex: 1 1 0; min-width: 0; height: 4px; margin: 25px -10px 0; border-radius: 2px; background: repeating-linear-gradient(90deg, #ffffff30 0 5px, transparent 5px 11px); }
+  .link { flex: 1 1 0; min-width: 0; height: 4px; margin: 25px -10px 0; border-radius: 2px; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--ink) 19%, transparent) 0 5px, transparent 5px 11px); }
   .link.up { position: relative; overflow: hidden; background: color-mix(in srgb, var(--blue) 55%, transparent); }
   .link.up::after { content: ""; position: absolute; inset: 0; width: 200%; background: radial-gradient(circle, #fff 0 2px, transparent 2.500px) 0 0 / 26px 4px; animation: hop 1.300s linear infinite; }
   @keyframes hop { from { transform: translateX(-26px); } to { transform: none; } }
@@ -4306,12 +4345,12 @@ const WIFI_STYLE = `
   .panel { padding: 11px 13px 5px; border-radius: 14px; background: var(--panel); min-width: 0; }
   .top { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--muted); }
   .row { display: grid; grid-template-columns: 22px minmax(0, 1fr) 84px 82px; align-items: center; gap: 10px; width: 100%; padding: 8px 0; --tone: var(--off); }
-  .row + .row { border-top: 1px solid #ffffff12; }
+  .row + .row { border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); }
   .row.up { --tone: var(--ok); } .row.down { --tone: var(--warn); }
   .row svg { width: 22px; height: 22px; color: var(--tone); }
   .row span { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row b { text-align: right; font-size: 13px; font-weight: 600; color: var(--tone); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .strip { position: relative; height: 8px; border-radius: 4px; overflow: hidden; background: #ffffff1c; }
+  .strip { position: relative; height: 8px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--ink) 11%, transparent); }
   .strip i { position: absolute; top: 0; bottom: 0; }
   .strip .up { background: var(--ok); } .strip .down { background: var(--warn); opacity: .75; }
 
@@ -4320,6 +4359,7 @@ const WIFI_STYLE = `
   .code { justify-self: center; display: grid; justify-items: center; gap: 8px; font-size: 13px; color: var(--muted); text-align: center; }
   .code img { display: block; width: 190px; height: 190px; padding: 12px; border-radius: 16px; background: #fff; object-fit: contain; image-rendering: pixelated; }
   [hidden] { display: none !important; }
+${PLAIN_STYLE}
   @container (max-width: 335px) {
     .root { padding: 14px; }
     .node { width: 72px; }
@@ -4371,6 +4411,7 @@ class WifiCard extends HTMLElement {
     if (!config?.router && !zones.length) throw new Error("Indica al menos router o zones");
     if (config.qr && !String(config.qr).startsWith("image.")) throw new Error("qr tiene que ser una entidad image");
     this._config = { name: "Internet y wifi", ...config, zones, devices };
+    applyTheme(this, this._config);
     this._loadedAt = 0;
     this._share(false);
   }
@@ -4401,13 +4442,13 @@ class WifiCard extends HTMLElement {
   }
 
   static getConfigForm() {
-    const labels = { name: "Nombre", internet: "Hay Internet (sensor de conexión)", router: "Router", zones: "Zonas de wifi", devices: "Otros aparatos de la red", qr: "Código QR del wifi" };
+    const labels = { theme_colors: "Colores del panel", name: "Nombre", internet: "Hay Internet (sensor de conexión)", router: "Router", zones: "Zonas de wifi", devices: "Otros aparatos de la red", qr: "Código QR del wifi" };
     const list = (name) => ({ name, selector: { object: { multiple: true, label_field: "name", description_field: "entity", fields: {
       entity: { label: "Sensor de conexión", required: true, selector: { entity: {} } }, name: { label: "Nombre", selector: { text: {} } },
     } } } });
     return {
       schema: [{ name: "name", selector: { text: {} } }, { name: "internet", selector: { entity: {} } }, { name: "router", selector: { entity: {} } },
-        list("zones"), list("devices"), { name: "qr", selector: { entity: { filter: { domain: "image" } } } }],
+        list("zones"), list("devices"), { name: "qr", selector: { entity: { filter: { domain: "image" } } } }, THEME_FIELD],
       computeLabel: (field) => labels[field.name] ?? field.name,
     };
   }
@@ -4641,13 +4682,8 @@ const CALENDAR_STYLE = `
   .check input { width: 19px; height: 19px; margin: 0; accent-color: var(--ok); }
   form button { height: 40px; border-radius: 12px; text-align: center; font-weight: 600; background: color-mix(in srgb, var(--ink) 12%, transparent); }
   form .save { background: var(--ok); color: #10261f; }
-  /* Con los colores del panel: los del tema de Home Assistant, claro u oscuro. */
-  :host(.plain) { --bg: none; --ink: var(--primary-text-color, #e1e1e1); --text: var(--primary-text-color, #e1e1e1); --muted: var(--secondary-text-color, #9b9b9b);
-    --paper: var(--card-background-color, #1c1c1c); --blue: var(--primary-color, #03a9f4); --panel: color-mix(in srgb, var(--ink) 5%, transparent); }
-  :host(.plain) ha-card { border-radius: var(--ha-card-border-radius, 12px); }
-  :host(.plain) .root { box-shadow: none; }
+  ${PLAIN_STYLE}
   :host(.plain) .leaf { background: color-mix(in srgb, var(--ink) 11%, transparent); color: var(--text); }
-  :host(.plain) input, :host(.plain) select { color-scheme: inherit; }
   [hidden] { display: none !important; }
   @container (max-width: 335px) { .root { padding: 14px; } .panel { padding: 11px; } .leaf { width: 50px; } .what b { font-size: 16px; } }
   @media (prefers-reduced-motion: reduce) { .soon .leaf, .live .leaf { animation: none; } }
@@ -4737,7 +4773,7 @@ class CalendarioCard extends HTMLElement {
     const ahead = Number(config.days ?? 60);
     if (!(max >= 1) || !(ahead >= 1 && ahead <= 366)) throw new Error("max_items y days tienen que ser números mayores que cero");
     this._config = { name: "Calendario", add: true, end_time: true, ...config, calendars, max_items: max, days: ahead };
-    this.classList.toggle("plain", Boolean(this._config.theme_colors));
+    applyTheme(this, this._config);
     this.shadowRoot.querySelector(".root").classList.toggle("notes", Boolean(this._config.notes));
     this._drawn = null;
     this._events = null;

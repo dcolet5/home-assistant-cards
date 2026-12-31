@@ -29,6 +29,16 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 2. En **Ajustes → Paneles de control → Recursos**, añade `/local/home-assistant-cards.js` como **Módulo JavaScript**.
 3. Recarga el navegador.
 
+## Colores
+
+Todas las tarjetas, menos el panel móvil, traen su fondo azul noche. Con `theme_colors: true` usan los colores del tema de Home Assistant, claro u oscuro:
+
+```yaml
+type: custom:clima-card
+theme_colors: true
+entity: climate.salon
+```
+
 ## Piscina
 
 | En marcha | Todo encendido | Sobra sol | Con avisos |

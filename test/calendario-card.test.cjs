@@ -170,6 +170,15 @@ const EVENTS = [
     await shot(`${name}.png`);
   }
 
+  // Todas las tarjetas aceptan los colores del panel y vuelven a los suyos.
+  const cards = { "piscina-card": { pump: "switch.x" }, "energia-card": { house: "sensor.x", solar: "sensor.y", grid_import: "sensor.z" }, "tiempo-card": { weather: "weather.x" }, "camaras-card": { cameras: ["camera.x"] }, "clima-card": { entity: "climate.x" }, "luces-card": { lights: ["light.x"] }, "dia-card": { list: "todo.x" }, "alarma-card": { entity: "alarm_control_panel.x" }, "salud-card": {}, "wifi-card": { router: "binary_sensor.x" }, "calendario-card": { calendars: ["calendar.x"] } };
+  for (const [tag, config] of Object.entries(cards)) {
+    assert.deepEqual(await page.evaluate(([tag, config]) => {
+      const card = document.createElement(tag);
+      return [true, false].map((theme_colors) => { card.setConfig({ ...config, theme_colors }); return card.classList.contains("plain"); }).concat(card.constructor.getConfigForm().schema.filter((f) => f.name === "theme_colors").length);
+    }, [tag, config]), [true, false, 1], tag);
+  }
+
   // Móvil estrecho, con el formulario abierto.
   await page.setViewportSize({ width: 320, height: 1000 });
   await show("12T15:00:00");
