@@ -249,6 +249,7 @@ De cada cámara solo hace falta `entity`:
 | `aspect_ratio` | Proporción de la imagen grande; `16:9` si no se indica |
 | `light` | Luz o interruptor para el botón de la bombilla |
 | `visitor`, `person`, `package`, `vehicle`, `animal`, `motion` | Sensores `binary_sensor` de detección |
+| `snapshot_action` | Acción que hace una foto nueva al ver la tarjeta, para cámaras que solo guardan la última captura. Con Arlo: `aarlo.camera_request_snapshot`. Como mucho una cada 2 minutos; en cámaras con batería, gasta |
 
 ## Climatización
 

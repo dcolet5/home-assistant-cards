@@ -1,7 +1,7 @@
 /* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card, salud-card, wifi-card, calendario-card y movil-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "15.2.0";
+const VERSION = "15.3.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -1749,6 +1749,7 @@ class CamarasCard extends HTMLElement {
     this.shadowRoot.innerHTML = CAMERAS_TEMPLATE;
     this._visible = false;
     this._shots = new Map();
+    this._askedAt = new Map();
     this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
   }
 
@@ -1756,6 +1757,7 @@ class CamarasCard extends HTMLElement {
     if (!Array.isArray(config?.cameras) || !config.cameras.length) throw new Error("Indica al menos una cámara en cameras");
     const cameras = config.cameras.map((c) => (typeof c === "string" ? { entity: c } : c));
     if (cameras.some((c) => !c?.entity?.startsWith?.("camera."))) throw new Error("Cada elemento de cameras necesita una entidad camera");
+    if (cameras.some((c) => c.snapshot_action && !/^\w+\.\w+$/.test(c.snapshot_action))) throw new Error("snapshot_action tiene que ser una acción, como integracion.hacer_foto");
     const merged = { name: "Cámaras", live: true, follow: true, refresh: 10, ...config, cameras };
     merged.refresh = Number(merged.refresh);
     if (!(merged.refresh >= 2)) throw new Error("refresh tiene que ser un número de segundos, 2 como mínimo");
@@ -1786,11 +1788,17 @@ class CamarasCard extends HTMLElement {
       this._refresh();
     }, { rootMargin: "150px" });
     this._observer.observe(this);
+    // Las fotos nuevas solo se piden cuando la tarjeta se ve de verdad, no cuando está cerca.
+    this._openObserver = new IntersectionObserver((entries) => {
+      if (entries.at(-1).intersectionRatio >= 0.2 && this.checkVisibility?.({ visibilityProperty: true }) !== false) this._askSnapshots();
+    }, { threshold: [0, 0.2, 0.5, 0.9] });
+    this._openObserver.observe(this);
     this._schedule();
   }
 
   disconnectedCallback() {
     this._observer?.disconnect();
+    this._openObserver?.disconnect();
     this._visible = false;
     clearInterval(this._timer);
     clearInterval(this._clock);
@@ -1819,6 +1827,7 @@ class CamarasCard extends HTMLElement {
           visitor: entity("Timbre", "binary_sensor"), person: entity("Persona", "binary_sensor"), package: entity("Paquete", "binary_sensor"),
           vehicle: entity("Vehículo", "binary_sensor"), animal: entity("Animal", "binary_sensor"), motion: entity("Movimiento", "binary_sensor"),
           aspect_ratio: { label: "Proporción de la imagen (16:9, 4:3…)", selector: { text: {} } },
+          snapshot_action: { label: "Acción para pedir una foto nueva al abrir", selector: { text: {} } },
         } } } },
         { name: "live", selector: { boolean: {} } }, { name: "follow", selector: { boolean: {} } },
         { name: "refresh", selector: { number: { min: 2, max: 300, step: 1, mode: "box" } } },
@@ -1895,6 +1904,18 @@ class CamarasCard extends HTMLElement {
     if (!this._config || !this.isConnected) return;
     this._timer = setInterval(() => this._refresh(), this._config.refresh * 1000);
     this._clock = setInterval(() => this._render(), 30000);
+  }
+
+  // Hay cámaras que solo guardan su última captura: se les pide una nueva, sin repetir en dos minutos.
+  _askSnapshots() {
+    if (!this._hass || !this._config) return;
+    this._config.cameras.forEach((camera, index) => {
+      if (!camera.snapshot_action || !this._works(camera) || (index === this._selected && this._live)) return;
+      if (Date.now() - (this._askedAt.get(camera.entity) ?? 0) < 120000) return;
+      this._askedAt.set(camera.entity, Date.now());
+      const [domain, service] = camera.snapshot_action.split(".");
+      Promise.resolve(this._hass.callService(domain, service, { entity_id: camera.entity }, undefined, false)).catch(() => {}); // Queda la foto anterior.
+    });
   }
 
   _refresh() {

@@ -156,6 +156,23 @@ const CAMERAS = [
   assert.equal(await page.evaluate(() => window.live.length), 0);
   await page.evaluate(() => { document.querySelector("#host").style.marginTop = ""; });
 
+  // Pide una foto nueva al verse, solo a la cámara que lo tiene puesto y sin repetir.
+  const snap = { cameras: [CAMERAS[0], { ...CAMERAS[2], snapshot_action: "mi_camara.hacer_foto" }] };
+  await show({}, snap);
+  assert.deepEqual(await page.evaluate(() => window.calls), [["mi_camara", "hacer_foto", "camera.garaje"]]);
+  const move = async (top) => { await page.evaluate((t) => { document.querySelector("#host").style.marginTop = t; }, top); await page.waitForTimeout(150); };
+  await move("3000px");
+  await move("");
+  assert.equal(await page.evaluate(() => window.calls.length), 1);
+  await move("920px"); // Justo debajo de la pantalla: cerca, pero sin verse.
+  await show({}, snap);
+  assert.equal(await page.evaluate(() => window.calls.length), 0);
+  await move("");
+  assert.equal(await page.evaluate(() => window.calls.length), 1);
+  await show({ "camera.garaje": "unavailable" }, snap);
+  assert.equal(await page.evaluate(() => window.calls.length), 0);
+  await assert.rejects(page.evaluate(() => document.createElement("camaras-card").setConfig({ cameras: [{ entity: "camera.x", snapshot_action: "foto" }] })), /snapshot_action/);
+
   // Móvil estrecho.
   await page.setViewportSize({ width: 320, height: 900 });
   await show({ "binary_sensor.timbre": "on" }, { cameras: [{ ...CAMERAS[0], name: "Entrada principal de la casa" }, CAMERAS[1], CAMERAS[2]] });
