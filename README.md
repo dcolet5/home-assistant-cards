@@ -520,6 +520,9 @@ calendars:
 | `max_items` | `4` | Citas a la vista en «Después» |
 | `days` | `60` | Días por delante que se miran |
 | `add` | `true` | Botón **Añadir** |
+| `end_time` | `true` | Con `false`, solo la hora de inicio |
+| `notes` | `false` | Lugar y notas siempre a la vista, sin tocar la cita |
+| `theme_colors` | `false` | Con `true`, usa los colores del tema de Home Assistant en vez del azul noche |
 
 `color` pinta todas las citas de ese calendario del mismo color, en lugar de según su título.
 

@@ -1,7 +1,7 @@
 /* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card, salud-card, wifi-card, calendario-card y movil-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "15.0.0";
+const VERSION = "15.1.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -4569,18 +4569,18 @@ const CALENDAR_ICONS = { prev: '<path d="m14 6-6 6 6 6"/>', next: '<path d="m10 
 const addDays = (key, days) => new Date(Date.parse(`${key}T12:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 
 const CALENDAR_STYLE = `
-  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --panel: #ffffff0f;
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --ink: #fff; --text: #f1f5f9; --paper: #17222f; --panel: #ffffff0f;
     --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --ok: #34d399; --warn: #fb923c; --blue: #38bdf8; }
   ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
   button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
   button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   button:disabled { cursor: not-allowed; opacity: .4; }
   svg { display: block; }
-  .root { height: 100%; box-sizing: border-box; align-content: start; padding: 16px; border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14;
-    background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: #f1f5f9; font-size: 14px; line-height: 1.300; }
+  .root { height: 100%; box-sizing: border-box; align-content: start; padding: 16px; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
+    background: var(--bg); display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: var(--text); font-size: 14px; line-height: 1.300; }
   .head, .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .name { font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .new { flex: none; padding: 6px 13px; border-radius: 99px; font-size: 13px; font-weight: 600; background: #ffffff1f; }
+  .new { flex: none; padding: 6px 13px; border-radius: 99px; font-size: 13px; font-weight: 600; background: color-mix(in srgb, var(--ink) 12%, transparent); }
   .notice { padding: 9px 13px; border-radius: 12px; font-weight: 600; color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
   .panel { padding: 13px; border-radius: 15px; background: var(--panel); }
 
@@ -4598,21 +4598,21 @@ const CALENDAR_STYLE = `
   .when { font-size: 13px; font-weight: 600; color: var(--c); }
   .what b { font-size: 18px; line-height: 1.250; overflow-wrap: anywhere; }
   .what span { font-size: 13px; color: var(--muted); }
-  .gone { height: 4px; margin-top: 7px; border-radius: 2px; background: #ffffff1f; overflow: hidden; }
+  .gone { height: 4px; margin-top: 7px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 12%, transparent); overflow: hidden; }
   .gone i { display: block; height: 100%; border-radius: inherit; background: var(--c); }
 
   .month { font-size: 15px; font-weight: 600; }
   .turn { display: flex; gap: 4px; }
-  .turn button { display: grid; place-items: center; min-width: 34px; height: 32px; padding: 0 6px; border-radius: 10px; font-size: 13px; font-weight: 600; background: #ffffff14; box-sizing: border-box; }
+  .turn button { display: grid; place-items: center; min-width: 34px; height: 32px; padding: 0 6px; border-radius: 10px; font-size: 13px; font-weight: 600; background: color-mix(in srgb, var(--ink) 8%, transparent); box-sizing: border-box; }
   .turn svg { width: 18px; height: 18px; }
   .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; margin-top: 9px; }
   .dow { padding-bottom: 2px; text-align: center; font-size: 12px; color: var(--muted); }
   .day { display: grid; justify-items: center; align-content: center; gap: 3px; height: 39px; border-radius: 11px; font-variant-numeric: tabular-nums; transition: background .2s; }
-  .day.end { color: #b9c5d6; }
+  .day.end { color: color-mix(in srgb, var(--text) 78%, transparent); }
   .day.other { opacity: .38; }
-  .day.today b { display: grid; place-items: center; min-width: 24px; height: 21px; border-radius: 8px; background: #f1f5f9; color: #17222f; }
+  .day.today b { display: grid; place-items: center; min-width: 24px; height: 21px; border-radius: 8px; background: var(--text); color: var(--paper); }
   .day b { font-weight: 600; }
-  .day.on { background: #ffffff26; }
+  .day.on { background: color-mix(in srgb, var(--ink) 15%, transparent); }
   .marks { display: flex; gap: 3px; height: 6px; }
   .marks i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
 
@@ -4620,26 +4620,34 @@ const CALENDAR_STYLE = `
   .title { font-size: 15px; font-weight: 600; }
   .link { flex: none; padding: 5px 0; font-size: 13px; font-weight: 600; color: var(--blue); }
   .item { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 11px; width: 100%; padding: 8px 0; }
-  .item + .item { border-top: 1px solid #ffffff12; }
+  .item + .item { border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); }
   .kind { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; color: var(--c); background: color-mix(in srgb, var(--c) 17%, transparent); }
   .kind svg { width: 21px; height: 21px; }
   .item b, .item small { display: block; overflow-wrap: anywhere; }
   .item b { font-weight: 600; }
   .item small { font-size: 13px; color: var(--muted); }
   .item small::first-letter { text-transform: uppercase; }
-  .item .more { margin-top: 5px; white-space: pre-line; color: #dbe4ef; }
+  .item .more { margin-top: 5px; white-space: pre-line; color: color-mix(in srgb, var(--text) 88%, transparent); }
+  .notes .item .more, .notes .what span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
   .item em { font-style: normal; font-size: 13px; color: var(--muted); white-space: nowrap; }
   .empty { color: var(--muted); }
 
   form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 0; }
   .wide { grid-column: 1 / -1; }
   label { display: grid; gap: 4px; min-width: 0; font-size: 13px; color: var(--muted); }
-  input:not([type=checkbox]), select { -webkit-appearance: none; appearance: none; font: inherit; font-size: 16px; color: #f1f5f9; color-scheme: dark; box-sizing: border-box; min-width: 0; width: 100%; height: 40px; padding: 0 11px; border: 0; border-radius: 12px; background: #ffffff14; }
+  input:not([type=checkbox]), select { -webkit-appearance: none; appearance: none; font: inherit; font-size: 16px; color: var(--text); color-scheme: dark; box-sizing: border-box; min-width: 0; width: 100%; height: 40px; padding: 0 11px; border: 0; border-radius: 12px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
   select option { color: #17222f; background: #fff; }
   .check { display: flex; align-self: end; height: 40px; align-items: center; gap: 9px; font-size: 14px; color: inherit; cursor: pointer; }
   .check input { width: 19px; height: 19px; margin: 0; accent-color: var(--ok); }
-  form button { height: 40px; border-radius: 12px; text-align: center; font-weight: 600; background: #ffffff1f; }
+  form button { height: 40px; border-radius: 12px; text-align: center; font-weight: 600; background: color-mix(in srgb, var(--ink) 12%, transparent); }
   form .save { background: var(--ok); color: #10261f; }
+  /* Con los colores del panel: los del tema de Home Assistant, claro u oscuro. */
+  :host(.plain) { --bg: none; --ink: var(--primary-text-color, #e1e1e1); --text: var(--primary-text-color, #e1e1e1); --muted: var(--secondary-text-color, #9b9b9b);
+    --paper: var(--card-background-color, #1c1c1c); --blue: var(--primary-color, #03a9f4); --panel: color-mix(in srgb, var(--ink) 5%, transparent); }
+  :host(.plain) ha-card { border-radius: var(--ha-card-border-radius, 12px); }
+  :host(.plain) .root { box-shadow: none; }
+  :host(.plain) .leaf { background: color-mix(in srgb, var(--ink) 11%, transparent); color: var(--text); }
+  :host(.plain) input, :host(.plain) select { color-scheme: inherit; }
   [hidden] { display: none !important; }
   @container (max-width: 335px) { .root { padding: 14px; } .panel { padding: 11px; } .leaf { width: 50px; } .what b { font-size: 16px; } }
   @media (prefers-reduced-motion: reduce) { .soon .leaf, .live .leaf { animation: none; } }
@@ -4728,7 +4736,10 @@ class CalendarioCard extends HTMLElement {
     const max = Number(config.max_items ?? 4);
     const ahead = Number(config.days ?? 60);
     if (!(max >= 1) || !(ahead >= 1 && ahead <= 366)) throw new Error("max_items y days tienen que ser números mayores que cero");
-    this._config = { name: "Calendario", add: true, ...config, calendars, max_items: max, days: ahead };
+    this._config = { name: "Calendario", add: true, end_time: true, ...config, calendars, max_items: max, days: ahead };
+    this.classList.toggle("plain", Boolean(this._config.theme_colors));
+    this.shadowRoot.querySelector(".root").classList.toggle("notes", Boolean(this._config.notes));
+    this._drawn = null;
     this._events = null;
     this._loadedFor = null;
     this._update();
@@ -4759,7 +4770,7 @@ class CalendarioCard extends HTMLElement {
   }
 
   static getConfigForm() {
-    const labels = { name: "Nombre", calendars: "Calendarios", max_items: "Citas a la vista", days: "Días por delante", add: "Botón de añadir" };
+    const labels = { name: "Nombre", calendars: "Calendarios", max_items: "Citas a la vista", days: "Días por delante", add: "Botón de añadir", end_time: "Hora de fin", notes: "Notas siempre a la vista", theme_colors: "Colores del panel" };
     return {
       schema: [
         { name: "name", selector: { text: {} } },
@@ -4768,7 +4779,7 @@ class CalendarioCard extends HTMLElement {
         } } } },
         { name: "max_items", selector: { number: { min: 1, max: 30, step: 1, mode: "box" } } },
         { name: "days", selector: { number: { min: 1, max: 366, step: 1, mode: "box" } } },
-        { name: "add", selector: { boolean: {} } },
+        ...["add", "end_time", "notes", "theme_colors"].map((name) => ({ name, selector: { boolean: {} } })),
       ],
       computeLabel: (field) => labels[field.name] ?? field.name,
     };
@@ -4941,7 +4952,7 @@ class CalendarioCard extends HTMLElement {
     const until = this._formatDay(event.days.at(-1), { day: "numeric", month: "short" });
     if (event.allDay) return lasts ? `Hasta el ${until}` : "Todo el día";
     if (lasts && event.end - event.start >= DAY_MS) return `${this._hour(event.start)} · hasta el ${until}`;
-    return event.end > event.start ? `${this._hour(event.start)}–${this._hour(event.end)}` : this._hour(event.start);
+    return this._config.end_time && event.end > event.start ? `${this._hour(event.start)}–${this._hour(event.end)}` : this._hour(event.start);
   }
 
   _render() {
@@ -4980,7 +4991,7 @@ class CalendarioCard extends HTMLElement {
     $(".leaf b").textContent = String(Number(day.slice(8)));
     $(".when").textContent = event ? this._distance(event) : this._formatDay(today, { weekday: "long" });
     $(".what b").textContent = event ? event.title : this._events ? "Nada previsto" : "Cargando…";
-    $(".what span").textContent = event ? [day === today ? "" : this._formatDay(day, { weekday: "long" }).replace(/^./, (l) => l.toUpperCase()), this._times(event), event.place].filter(Boolean).join(" · ") : "";
+    $(".what span").textContent = event ? [day === today ? "" : this._formatDay(day, { weekday: "long" }).replace(/^./, (l) => l.toUpperCase()), this._times(event), event.place, this._config.notes && event.text].filter(Boolean).join(" · ") : "";
     $(".gone").hidden = !live;
     if (live) $(".gone i").style.width = `${clamp(((now - event.start) / (event.end - event.start || 1)) * 100, 2, 100)}%`;
   }
@@ -5031,8 +5042,8 @@ class CalendarioCard extends HTMLElement {
       const body = this._make("div");
       const start = event.days[0] < today && !day ? today : event.days[0];
       body.append(this._make("b", "", event.title), this._make("small", "", [day ? "" : this._formatDay(start, { weekday: "short", day: "numeric", month: "short" }).replace(/\./g, ""), this._times(event)].filter(Boolean).join(" · ")));
-      if (detail && this._opened === event.id) body.append(this._make("small", "more", detail));
-      el.setAttribute("aria-expanded", String(Boolean(detail) && this._opened === event.id));
+      if (detail && (this._config.notes || this._opened === event.id)) body.append(this._make("small", "more", detail));
+      el.setAttribute("aria-expanded", String(Boolean(detail) && (this._config.notes || this._opened === event.id)));
       el.append(icon, body, this._make("em", "", this._distance(event)));
       return el;
     }) : [this._make("div", "empty", "Nada este día")]));

@@ -154,6 +154,22 @@ const EVENTS = [
   await show("12T15:00:00", { events: [timed("12", "17:00", "18:00", "<img src=x onerror=window.pwn=1>"), timed("13", "17:00", "18:00", "<img src=x onerror=window.pwn=1>")] });
   assert.equal(await page.evaluate(() => window.pwn), undefined);
 
+  // Con los colores del panel, oscuro y claro, sin hora de fin y con las notas a la vista.
+  const plain = { name: "📅 Calendario", theme_colors: true, end_time: false, notes: true, calendars: [{ entity: "calendar.casa", color: "#3b82f6" }] };
+  for (const [name, back, card, ink, soft] of [["oscuro", "#111111", "#1c1c1c", "#e1e1e1", "#9b9b9b"], ["claro", "#fafafa", "#ffffff", "#212121", "#727272"]]) {
+    await page.evaluate(([back, card, ink, soft]) => { const s = document.documentElement.style; document.body.style.background = back; s.setProperty("--card-background-color", card); s.setProperty("--primary-text-color", ink); s.setProperty("--secondary-text-color", soft); }, [back, card, ink, soft]);
+    await page.addStyleTag({ content: "ha-card { background: var(--card-background-color); }" });
+    await show("12T15:00:00", { config: plain });
+    same(await flat(".hero"), "may 12 En 2 h Pediatra 17:00 · Centro de salud · Llevar la cartilla");
+    assert.equal(await at(".root").evaluate((e) => getComputedStyle(e).backgroundImage), "none");
+    assert.equal(await at(".month").evaluate((e) => getComputedStyle(e).color), ink === "#e1e1e1" ? "rgb(225, 225, 225)" : "rgb(33, 33, 33)");
+    await click("[data-day='2027-05-12']");
+    assert.equal(await text(".item .more"), "Centro de salud\nLlevar la cartilla");
+    await click(".all");
+    assert.deepEqual(await cut(), []);
+    await shot(`${name}.png`);
+  }
+
   // Móvil estrecho, con el formulario abierto.
   await page.setViewportSize({ width: 320, height: 1000 });
   await show("12T15:00:00");
