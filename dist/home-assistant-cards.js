@@ -1,7 +1,7 @@
 /* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card, salud-card, wifi-card y movil-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "14.0.0";
+const VERSION = "14.1.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -4611,6 +4611,7 @@ const MOBILE_SUMMARY = {
     const cut = [c.internet, c.router].some((id) => id && WIFI_DOWN.includes(hass.states[id]?.state));
     return { title: "Internet", value: cut ? "Sin conexión" : "Funciona", note: states.length ? `Wifi: ${up} de ${states.length}` : "", icon: plainIcon(WIFI_ICONS.wifi), tone: cut || up < states.length ? "warn" : "cold", loud: cut };
   },
+  error: (hass, c) => ({ title: c.name, value: "Error", note: c.reason, icon: plainIcon(HEALTH_ICONS.broken), tone: "warn", loud: true }),
   "salud-card": (hass, c) => ({ title: "Salud", value: c.name || "Salud de la casa", note: "", icon: plainIcon(HEALTH_ICONS.broken), tone: "" }),
 };
 
@@ -4633,6 +4634,7 @@ const MOBILE_STYLE = `
   .words small, .words span { font-size: 12px; color: var(--muted); }
   .words b { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .loud .words b { color: var(--tone); }
+  .error .words span { white-space: normal; }
   .camera { grid-column: 1 / -1; display: block; padding: 0; overflow: hidden; aspect-ratio: 16 / 9; background: #0b1320; }
   .camera img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .camera::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px #ffffff14; background: linear-gradient(transparent 60%, #0b1320cc); }
@@ -4664,10 +4666,14 @@ class MovilCard extends HTMLElement {
     if (!Array.isArray(cards) || !cards.length) throw new Error("Indica las tarjetas en cards");
     this._cards = cards.map((card) => {
       const tag = String(card?.type ?? "").replace(/^custom:/, "");
-      if (tag !== "camaras-card" && !Object.hasOwn(MOBILE_SUMMARY, tag)) throw new Error(`movil-card no admite ${card?.type ?? "una tarjeta sin type"}`);
-      // Se prepara ya para que un error de configuración salga al guardar y no al tocar.
-      document.createElement(tag).setConfig(card);
-      return { tag, config: card };
+      // Una tarjeta mal configurada enseña su error en su recuadro y no deja sin panel a las demás.
+      try {
+        if (tag !== "camaras-card" && !Object.hasOwn(MOBILE_SUMMARY, tag)) throw new Error(`No admite ${card?.type ?? "una tarjeta sin type"}`);
+        document.createElement(tag).setConfig(card);
+        return { tag, config: card };
+      } catch (err) {
+        return { tag: "error", config: { name: card?.name || tag || "Tarjeta", reason: err.message } };
+      }
     });
     this._full?.remove();
     this._full = null;
@@ -4708,6 +4714,7 @@ class MovilCard extends HTMLElement {
   getGridOptions() { return { columns: 12, min_columns: 6 }; }
 
   _toggle(index) {
+    if (this._cards[index]?.tag === "error") return;
     this._full?.remove();
     this._full = null;
     this._open = this._open === index ? -1 : index;
@@ -4768,7 +4775,7 @@ class MovilCard extends HTMLElement {
         if (!works) tile.querySelector("img").hidden = true;
       } else {
         info = MOBILE_SUMMARY[tag](this._hass, config);
-        tile.className = `tile ${info.tone}${info.loud ? " loud" : ""}`;
+        tile.className = `tile ${info.tone}${info.loud ? " loud" : ""}${tag === "error" ? " error" : ""}`;
         const mark = tile.querySelector(".mark");
         if (mark.dataset.icon !== info.icon) { mark.innerHTML = info.icon; mark.dataset.icon = info.icon; }
       }

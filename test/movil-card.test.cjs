@@ -123,8 +123,13 @@ const CARDS = [
   await shot("estrecha.png");
 
   await assert.rejects(show({}, []), /cards/);
-  await assert.rejects(show({}, [{ type: "entities" }]), /no admite/);
-  await assert.rejects(show({}, [{ type: "custom:clima-card" }]), /termostato/);
+  // Una tarjeta mal puesta no deja sin panel a las demás.
+  await show({}, [{ type: "entities" }, { type: "custom:clima-card", name: "Clima" }, CARDS[3]]);
+  assert.match((await words(0)).join(" "), /Error No admite entities/);
+  assert.match((await words(1)).join(" "), /^Clima Error .*termostato/);
+  assert.deepEqual(await words(2), ["Luces", "1 encendida"]);
+  await tile(0).click();
+  assert.equal(await order(), "· · ·");
   assert.deepEqual(errors, []);
   await browser.close();
   console.log("OK");
