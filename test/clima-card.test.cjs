@@ -163,6 +163,27 @@ const shots = process.argv[2];
   await show({}, { zones: [{ entity: "climate.casa", name: "<img src=x onerror=window.pwn=1>" }, "climate.aire"] });
   assert.equal(await page.evaluate(() => window.pwn), undefined);
 
+  // Termostato que manda los grados en otra escala: se ve y se manda bien.
+  const odd = { hvac_modes: ["off", "heat_cool"], min_temp: 1, max_temp: 7, target_temp_step: 0.5, preset_modes: undefined, current_temperature: 41, temperature: 4, hvac_action: undefined };
+  const oddZone = { entity: "climate.casa", name: "Calefacción", current_factor: 0.5, target_factor: 5, step: 0.5, heating: true };
+  await show({ "climate.casa": ["heat_cool", odd] }, { zones: [oddZone] }, { noHistory: true });
+  assert.equal(await text(".face"), "Calor\n20,5°\nObjetivo 20°");
+  assert.equal((await text(".modes")).replace(/\s+/g, " "), "Apagado Calor");
+  await click(".step[data-act=up]");
+  assert.equal(await text(".face i"), "20,5°");
+  await page.waitForTimeout(1000);
+  await click(".mode[data-mode=off]");
+  await click(".mode[data-mode=heat]");
+  assert.deepEqual((await calls()).map((c) => [c[1], Object.values(c[2])[1]]), [["set_temperature", 4.1], ["set_hvac_mode", "off"], ["set_hvac_mode", "heat_cool"]]);
+  await set("climate.casa", "heat_cool", { temperature: 4.1 });
+  assert.equal(await text(".face i"), "20,5°");
+  await set("climate.casa", "heat_cool", { temperature: 7 });
+  await page.evaluate(() => window.card._pending.clear());
+  await set("climate.casa", "heat_cool", { temperature: 7 });
+  assert.equal(await text(".face i"), "35°");
+  assert.ok(await off(".step[data-act=up]"));
+  await assert.rejects(page.evaluate(() => document.createElement("clima-card").setConfig({ zones: [{ entity: "climate.x", target_factor: 0 }] })), /mayores que cero/);
+
   // Móvil estrecho.
   await page.setViewportSize({ width: 320, height: 1000 });
   await show({ "climate.aire": ["heat", { temperature: 22.5 }], "climate.casa": ["heat", { preset_mode: "temporary_manual" }] });

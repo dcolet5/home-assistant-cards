@@ -272,6 +272,25 @@ zones:
 | `name` | `Climatización` | Título de la tarjeta |
 | `outdoor` | | Sensor de temperatura exterior |
 
+Si un termostato manda los grados en otra escala, corrígelo en su zona:
+
+```yaml
+zones:
+  - entity: climate.termostato
+    name: Calefacción
+    current_factor: 0.5
+    target_factor: 5
+    step: 0.5
+    heating: true
+```
+
+| Opción de cada zona | Qué es |
+|---|---|
+| `current_factor` | Por cuánto se multiplica la temperatura actual: con `0.5`, 41 pasa a 20,5° |
+| `target_factor` | Por cuánto se multiplica el objetivo: con `5`, 4 pasa a 20°. Al cambiarlo se envía en la escala del termostato |
+| `step` | Grados que sube o baja cada pulsación, ya corregidos |
+| `heating` | Con `true`, el modo automático se muestra como «Calor»: para calefacciones que no enfrían |
+
 ## Luces
 
 | Encendidas | Todo apagado |

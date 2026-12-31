@@ -1,7 +1,7 @@
 /* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card, salud-card, wifi-card y movil-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "14.1.0";
+const VERSION = "14.2.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -2123,6 +2123,16 @@ const CLIMATE_ICONS = {
   drop: '<path d="M12 3.500c3 3.700 5.500 6.700 5.500 10a5.500 5.500 0 0 1-11 0c0-3.300 2.500-6.300 5.500-10z"/>',
   fan: '<path d="M3 9h11a2.500 2.500 0 1 0-2.400-3.200M3 13h15a2.500 2.500 0 1 1-2.400 3.200M3 17h8"/>',
 };
+// Algunos termostatos mandan los grados en otra escala, o llaman «auto» a una calefacción que solo calienta.
+const climateView = (zone, state, attr = {}) => {
+  const scale = (value, factor) => (typeof value === "number" && factor ? Number((value * factor).toFixed(2)) : value);
+  const fixed = { ...attr, current_temperature: scale(attr.current_temperature, zone.current_factor) };
+  for (const key of ["temperature", "min_temp", "max_temp", "target_temp_low", "target_temp_high"]) fixed[key] = scale(attr[key], zone.target_factor);
+  if (zone.step) fixed.target_temp_step = zone.step;
+  const plain = (mode) => (zone.heating && mode === "heat_cool" ? "heat" : mode);
+  if (attr.hvac_modes) fixed.hvac_modes = [...new Set(attr.hvac_modes.map(plain))];
+  return { state: plain(state), attr: fixed };
+};
 const SEND_MS = 900;
 const HOLD_MS = 15000;
 
@@ -2280,6 +2290,7 @@ class ClimaCard extends HTMLElement {
     if (!Array.isArray(list) || !list.length) throw new Error("Indica al menos un termostato en zones");
     const zones = list.map((z) => (typeof z === "string" ? { entity: z } : z));
     if (zones.some((z) => !z?.entity?.startsWith?.("climate."))) throw new Error("Cada elemento de zones necesita una entidad climate");
+    if (zones.some((z) => ["current_factor", "target_factor", "step"].some((key) => z[key] !== undefined && !(Number.isFinite(z[key]) && z[key] > 0)))) throw new Error("current_factor, target_factor y step deben ser números mayores que cero");
     this._config = { name: "Climatización", ...config, zones };
     this._selected = Math.min(this._selected ?? 0, zones.length - 1);
     this._history.clear();
@@ -2341,9 +2352,9 @@ class ClimaCard extends HTMLElement {
 
   _read(zone) {
     const stateObj = this._hass.states[zone.entity];
-    const attr = stateObj?.attributes ?? {};
-    const works = Boolean(stateObj) && !["unavailable", "unknown"].includes(stateObj.state);
-    const mode = works ? stateObj.state : null;
+    const { state, attr } = climateView(zone, stateObj?.state, stateObj?.attributes);
+    const works = Boolean(stateObj) && !["unavailable", "unknown"].includes(state);
+    const mode = works ? state : null;
     const action = works && mode !== "off" ? attr.hvac_action : null;
     const pending = this._pending.get(zone.entity);
     const target = this._number(attr.temperature);
@@ -2364,13 +2375,17 @@ class ClimaCard extends HTMLElement {
     const button = ev.target.closest?.("button");
     if (!button || button.disabled || !this._hass) return;
     const { index, act, mode, fan, preset } = button.dataset;
-    const entity_id = this._config.zones[this._selected].entity;
+    const zone = this._config.zones[this._selected];
+    const entity_id = zone.entity;
     if (index !== undefined) {
       this._selected = Number(index);
       this._render();
     } else if (act === "up" || act === "down") this._nudge(act === "up" ? 1 : -1);
     else if (act) this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: act === "outdoor" ? this._config.outdoor : entity_id } }));
-    else if (mode) this._call("set_hvac_mode", { entity_id, hvac_mode: mode });
+    else if (mode) {
+      const known = this._hass.states[entity_id]?.attributes?.hvac_modes ?? [];
+      this._call("set_hvac_mode", { entity_id, hvac_mode: zone.heating && mode === "heat" && !known.includes("heat") ? "heat_cool" : mode });
+    }
     else if (fan) this._call("set_fan_mode", { entity_id, fan_mode: fan });
     else if (preset) this._call("set_preset_mode", { entity_id, preset_mode: preset });
   }
@@ -2391,13 +2406,14 @@ class ClimaCard extends HTMLElement {
     const pending = this._pending.get(id);
     if (!pending || pending.sent) return;
     clearTimeout(pending.timer);
-    if (this._number(this._hass.states[id]?.attributes?.temperature) === pending.value) {
+    const zone = this._config.zones.find((z) => z.entity === id) ?? {};
+    if (this._number(climateView(zone, "", this._hass.states[id]?.attributes).attr.temperature) === pending.value) {
       this._pending.delete(id);
       return;
     }
     Object.assign(pending, { sent: true, until: Date.now() + HOLD_MS });
     setTimeout(() => this._render(), HOLD_MS + 100);
-    this._call("set_temperature", { entity_id: id, temperature: pending.value }, () => {
+    this._call("set_temperature", { entity_id: id, temperature: Number((pending.value / (zone.target_factor ?? 1)).toFixed(3)) }, () => {
       if (this._pending.get(id) === pending) this._pending.delete(id);
     });
   }
@@ -2429,12 +2445,15 @@ class ClimaCard extends HTMLElement {
         type: "history/history_during_period", start_time: new Date(now - DAY_MS).toISOString(), end_time: new Date(now).toISOString(),
         entity_ids: [id], minimal_response: false, no_attributes: false, significant_changes_only: false,
       });
-      entry.points = (data?.[id] ?? []).map((p) => ({
-        at: Math.max(p.lu * 1000, now - DAY_MS),
-        now: this._number(p.a?.current_temperature), target: this._number(p.a?.temperature),
-        on: !["unavailable", "unknown", "off"].includes(p.s),
-        tone: ["unavailable", "unknown", "off"].includes(p.s) ? "" : this._tone(p.s, p.a?.hvac_action),
-      }));
+      const zone = this._config.zones.find((z) => z.entity === id) ?? {};
+      entry.points = (data?.[id] ?? []).map((p) => {
+        const { state, attr } = climateView(zone, p.s, p.a);
+        const on = !["unavailable", "unknown", "off"].includes(state);
+        return {
+          at: Math.max(p.lu * 1000, now - DAY_MS), on, action: attr.hvac_action,
+          now: this._number(attr.current_temperature), target: this._number(attr.temperature), tone: on ? this._tone(state, attr.hvac_action) : "",
+        };
+      });
     } catch {
       entry.points = null;
     }
@@ -2593,7 +2612,7 @@ class ClimaCard extends HTMLElement {
     $(".key").hidden = !target;
     $(".runs").innerHTML = runs.map((run) => `<rect class="${run.tone}" x="${x(run.from).toFixed(2)}" y="0" width="${Math.max(0.5, x(run.to) - x(run.from)).toFixed(2)}" height="100"/>`).join("");
     const minutes = Math.round(ran / 60000);
-    $(".ran").textContent = minutes < 1 ? "No ha funcionado" : `Ha funcionado ${minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`}`;
+    $(".ran").textContent = minutes < 1 ? "No ha funcionado" : `${points.some((p) => p.action) ? "Ha funcionado" : "Encendido"} ${minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`}`;
 
     const marks = [temps.find((p) => p.now === hottest), temps.findLast((p) => p.now === coldest)].filter((p, i, all) => all.findIndex((q) => q.now === p.now) === i);
     $(".peaks").innerHTML = marks.map((p, i) => {
@@ -4562,7 +4581,8 @@ const MOBILE_SUMMARY = {
   },
   "clima-card": (hass, c) => {
     const zones = (c.zones ?? [{ entity: c.entity }]).map((z) => (typeof z === "string" ? { entity: z } : z)).map((z) => {
-      const { state, attributes = {} } = hass.states[z.entity] ?? {};
+      const raw = hass.states[z.entity];
+      const { state, attr: attributes } = climateView(z, raw?.state, raw?.attributes);
       const works = Boolean(state) && !["unavailable", "unknown"].includes(state);
       return { name: z.name || attributes.friendly_name || z.entity, works, state, action: attributes.hvac_action, now: works && Number.isFinite(attributes.current_temperature) ? attributes.current_temperature : null };
     });
