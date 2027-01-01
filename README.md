@@ -7,6 +7,7 @@ Tarjetas a medida para los paneles de Home Assistant. Un solo archivo JavaScript
 - [El tiempo](#el-tiempo): ahora, viento, próximas 24 horas y previsión por días.
 - [Cámaras](#cámaras): una en grande, las demás en pequeño y las detecciones del día.
 - [Climatización](#climatización): calefacción y aire acondicionado, con el objetivo, los modos y el día.
+- [Ambiente](#ambiente): temperatura y humedad de una habitación, con su curva del día.
 - [Luces](#luces): todas por zonas, con intensidad y un botón para apagarlas.
 - [Día a día](#día-a-día): qué basura toca, la lista de la compra y quién está en casa.
 - [Alarma](#alarma): si está puesta, activarla y desactivarla, puertas y sensores, y las últimas 24 horas.
@@ -264,6 +265,7 @@ Las capturas usan datos de ejemplo.
 - Las pulsaciones seguidas de `+` y `−` se envían como una sola orden, para no gastar el límite diario de algunos equipos.
 - Solo salen los modos, el ventilador y los usos que admite cada termostato.
 - Últimas 24 horas: temperatura, objetivo, cuándo ha funcionado y cuánto tiempo. Si el termostato no dice cuándo trabaja, cuenta el tiempo encendido.
+- Cuántas veces ha arrancado. Con `heating: true`, si el termostato no lo dice, se deduce (≈): cada subida de un grado o más cuenta como un arranque.
 
 ### Configuración
 
@@ -302,6 +304,29 @@ zones:
 | `target_factor` | Por cuánto se multiplica el objetivo: con `5`, 4 pasa a 20°. Al cambiarlo se envía en la escala del termostato |
 | `step` | Grados que sube o baja cada pulsación, ya corregidos |
 | `heating` | Con `true`, el modo automático se muestra como «Calor»: para calefacciones que no enfrían |
+
+## Ambiente
+
+![Tarjeta de ambiente con la temperatura y la humedad de una habitación](docs/ambiente.png)
+
+La captura usa datos de ejemplo.
+
+- La temperatura y la humedad de ahora, y si suben o bajan respecto a hace una hora.
+- Cada una tiene su curva de las últimas 24 horas. En la temperatura se marcan la máxima y la mínima.
+- Pasa el dedo o el ratón por la curva para ver qué había a cada hora.
+
+```yaml
+type: custom:ambiente-card
+name: Habitación
+temperature: sensor.habitacion_temperatura
+humidity: sensor.habitacion_humedad
+```
+
+| Opción | Por defecto | Qué es |
+|---|---|---|
+| `temperature` | | Sensor de temperatura. Obligatorio |
+| `humidity` | | Sensor de humedad |
+| `name` | `Habitación` | Título de la tarjeta |
 
 ## Luces
 
@@ -576,6 +601,7 @@ node test/energia-card.test.cjs
 node test/tiempo-card.test.cjs
 node test/camaras-card.test.cjs
 node test/clima-card.test.cjs
+node test/ambiente-card.test.cjs
 node test/luces-card.test.cjs
 node test/dia-card.test.cjs
 node test/alarma-card.test.cjs

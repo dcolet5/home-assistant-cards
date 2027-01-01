@@ -72,6 +72,7 @@ const shots = process.argv[2];
   assert.ok(await hidden(".fan"));
   assert.ok(await hidden(".hint"));
   assert.match(await text(".ran"), /^Ha funcionado \d+ h( \d+ min)?$/);
+  assert.equal(await text(".starts"), "3 arranques");
   assert.deepEqual(await cut(), []);
   await click(".dial");
   await click(".outdoor");
@@ -183,6 +184,23 @@ const shots = process.argv[2];
   assert.equal(await text(".face i"), "35°");
   assert.ok(await off(".step[data-act=up]"));
   await assert.rejects(page.evaluate(() => document.createElement("clima-card").setConfig({ zones: [{ entity: "climate.x", target_factor: 0 }] })), /mayores que cero/);
+
+  // Sin hvac_action, los arranques se deducen; el baile de medio grado no cuenta.
+  const guess = (raw, heating = true) => page.evaluate(async ({ raw, heating }) => {
+    const now = Date.now() / 1000;
+    const callWS = async (msg) => ({ [msg.entity_ids[0]]: raw.map((t, i) => ({ s: t === "off" ? "off" : "heat_cool", lu: now - 80000 + i * 600, a: { hvac_modes: ["off", "heat_cool"], current_temperature: t === "off" ? 40 : t, temperature: 4 } })) });
+    window.card._hass = { ...window.card._hass, callWS };
+    window.card.setConfig({ zones: [{ entity: "climate.casa", current_factor: 0.5, target_factor: 5, heating }] });
+    await new Promise((done) => setTimeout(done, 50));
+  }, { raw, heating });
+  await guess([38, 37, 36, 37, 36, 37, 38, 37, 38, 39, 40, 39, 40, 38, 39, 40, 39, 38, 37, 36]);
+  assert.equal(await text(".starts"), "≈ 2 arranques");
+  await guess([38, 37, 38, 37, 36]);
+  assert.equal(await text(".starts"), "≈ 0 arranques");
+  await guess([36, 38, "off", 40]);
+  assert.equal(await text(".starts"), "≈ 1 arranque");
+  await guess([36, 38], false);
+  assert.ok(await hidden(".starts"));
 
   // Móvil estrecho.
   await page.setViewportSize({ width: 320, height: 1000 });

@@ -1,7 +1,7 @@
 /* home-assistant-cards · piscina-card, energia-card, tiempo-card, camaras-card, clima-card, luces-card, dia-card, alarma-card, salud-card, wifi-card, calendario-card y movil-card
  * Tarjetas para Home Assistant. Sin dependencias ni compilación.
  */
-const VERSION = "15.3.0";
+const VERSION = "15.4.0";
 
 const DEFAULTS = {
   name: "Piscina",
@@ -2247,6 +2247,7 @@ const CLIMATE_STYLE = `
   .line { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
   .label { flex: none; font-size: 13px; color: var(--muted); }
   .ran { font-size: 13px; font-weight: 600; text-align: right; }
+  .starts { font-size: 11px; text-align: right; color: var(--muted); }
   .chart { position: relative; height: 86px; margin-top: 24px; }
   .chart svg { width: 100%; height: 100%; overflow: visible; }
   .chart path { fill: none; vector-effect: non-scaling-stroke; }
@@ -2287,6 +2288,28 @@ const dialArc = (from, to) => {
   return `M${dialPoint(a).join(" ")}A84 84 0 ${(b - a) * DIAL_SWEEP > 180 ? 1 : 0} 1 ${dialPoint(b).join(" ")}`;
 };
 
+// Cuántas veces arranca. Sin hvac_action se deduce: cada arranque sube la temperatura un grado o más.
+const countStarts = (points, heating) => {
+  if (points.some((p) => p.action)) return { count: points.filter((p, i) => i && p.tone && p.on && !points[i - 1].tone).length, guess: false };
+  if (!heating) return null;
+  let count = 0;
+  let rising = false;
+  let edge = null;
+  for (const p of points) {
+    if (!p.on || p.now === null) {
+      if (!p.on) [rising, edge] = [false, null];
+    } else if (edge === null) edge = p.now;
+    else if (rising) {
+      edge = Math.max(edge, p.now);
+      if (edge - p.now >= 1) [rising, edge] = [false, p.now];
+    } else {
+      edge = Math.min(edge, p.now);
+      if (p.now - edge >= 1) [rising, edge, count] = [true, p.now, count + 1];
+    }
+  }
+  return { count, guess: true };
+};
+
 const CLIMATE_TEMPLATE = `
   <style>${CLIMATE_STYLE}</style>
   <ha-card>
@@ -2310,6 +2333,7 @@ const CLIMATE_TEMPLATE = `
       <div class="option preset"><span>Uso</span><div class="choices"></div></div>
       <div class="panel" hidden>
         <div class="line"><span class="label">Últimas 24 horas</span><span class="ran"></span></div>
+        <div class="starts" hidden></div>
         <div class="chart">
           <svg viewBox="0 0 240 100" preserveAspectRatio="none" aria-hidden="true"><g class="runs"></g><path class="target"/><path class="curve"/></svg>
           <div class="peaks"></div>
@@ -2662,6 +2686,10 @@ class ClimaCard extends HTMLElement {
     const minutes = Math.round(ran / 60000);
     $(".ran").textContent = minutes < 1 ? "No ha funcionado" : `${points.some((p) => p.action) ? "Ha funcionado" : "Encendido"} ${minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`}`;
 
+    const starts = minutes < 1 ? null : countStarts(points, this._config.zones[this._selected].heating);
+    $(".starts").hidden = !starts;
+    if (starts) $(".starts").textContent = `${starts.guess ? "≈ " : ""}${starts.count} ${starts.count === 1 ? "arranque" : "arranques"}`;
+
     const marks = [temps.find((p) => p.now === hottest), temps.findLast((p) => p.now === coldest)].filter((p, i, all) => all.findIndex((q) => q.now === p.now) === i);
     $(".peaks").innerHTML = marks.map((p, i) => {
       const left = (x(p.at) / 240) * 100;
@@ -2682,6 +2710,255 @@ if (!customElements.get("clima-card")) {
     documentationURL: "https://github.com/dcolet5/home-assistant-cards",
   });
   console.info(`clima-card ${VERSION}`);
+}
+
+/* ------------------------------------------------------------- ambiente-card */
+
+const ROOM_STYLE = `
+  :host { display: block; container-type: inline-size; --muted: #a9b8cc; --ink: #fff; --text: #f1f5f9; --paper: #1b2a3f; --cloud: #cbd5e1; --panel: #ffffff0f;
+    --bg: linear-gradient(160deg, #1b2a3f, #131e2e); --blue: #38bdf8; --heat: #e8650f; --wet: #3b82f6; }
+  ha-card { overflow: hidden; height: 100%; box-sizing: border-box; border-radius: var(--ha-card-border-radius, 20px); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 10px; }
+  svg { display: block; }
+  .root { overflow: hidden; height: 100%; box-sizing: border-box; align-content: start; padding: 14px 16px; border-radius: inherit; background: var(--bg);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; color: var(--text); font-size: 14px; line-height: 1.300; }
+  .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .name { min-width: 0; font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .when { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .values { display: flex; justify-content: space-between; align-items: end; gap: 12px; }
+  .value { min-width: 0; display: grid; gap: 1px; }
+  .value.wet { text-align: right; }
+  .value b { font-size: 32px; line-height: 1.050; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .wet b { font-size: 22px; line-height: 1.200; }
+  .value small { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .value small::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--tone); }
+  .heat { --tone: var(--heat); } .wet { --tone: var(--wet); }
+  .plots { position: relative; display: grid; gap: 6px; touch-action: pan-y; cursor: crosshair; }
+  .plot { position: relative; height: 84px; }
+  .plot.wet { height: 40px; }
+  .plot svg { width: 100%; height: 100%; overflow: visible; }
+  .plot path { vector-effect: non-scaling-stroke; }
+  .line { fill: none; stroke: var(--tone); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .area { fill: var(--tone); opacity: .13; }
+  .plot i { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 2px var(--paper); }
+  .plot i.last::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--tone); animation: ping 2.400s ease-out infinite; }
+  @keyframes ping { from { opacity: .6; transform: scale(1); } to { opacity: 0; transform: scale(3); } }
+  .plot span { position: absolute; transform: translate(-50%, -100%); margin-top: -6px; font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .plot span.low { transform: translateX(-50%); margin-top: 5px; }
+  .cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); pointer-events: none; }
+  .ticks { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .empty { font-size: 13px; color: var(--muted); }
+  [hidden] { display: none !important; }
+${PLAIN_STYLE}
+  @container (max-width: 260px) { .root { padding: 12px; } .values { align-items: start; } .value small { white-space: normal; } .value b { font-size: 26px; } .wet b { font-size: 18px; } }
+  @media (prefers-reduced-motion: reduce) { .plot i.last::after { animation: none; opacity: 0; } }
+`;
+
+const ROOM_TEMPLATE = `
+  <style>${ROOM_STYLE}</style>
+  <ha-card>
+    <div class="root">
+      <div class="head"><div class="name"></div><div class="when"></div></div>
+      <div class="values">
+        <button class="value heat" data-key="temperature"><b></b><small></small></button>
+        <button class="value wet" data-key="humidity"><b></b><small></small></button>
+      </div>
+      <div class="plots"><div class="plot heat" data-key="temperature"></div><div class="plot wet" data-key="humidity"></div><div class="cross" hidden></div></div>
+      <div class="ticks"></div>
+      <div class="empty" hidden>Aún no hay historial</div>
+    </div>
+  </ha-card>
+`;
+
+class AmbienteCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = ROOM_TEMPLATE;
+    this._points = {};
+    const plots = this.shadowRoot.querySelector(".plots");
+    this.shadowRoot.addEventListener("click", (ev) => {
+      const key = ev.target.closest(".value")?.dataset.key;
+      if (key) this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: this._config[key] } }));
+    });
+    const point = (ev) => {
+      const box = plots.getBoundingClientRect();
+      this._pointer = box.width ? clamp((ev.clientX - box.left) / box.width, 0, 1) : null;
+      this._renderValues();
+    };
+    plots.addEventListener("pointerdown", point);
+    plots.addEventListener("pointermove", point);
+    for (const name of ["pointerleave", "pointercancel"]) plots.addEventListener(name, () => { this._pointer = null; this._renderValues(); });
+  }
+
+  setConfig(config) {
+    if (!config?.temperature?.startsWith?.("sensor.")) throw new Error("Indica el sensor de temperatura en temperature");
+    if (config.humidity && !config.humidity.startsWith?.("sensor.")) throw new Error("humidity debe ser un sensor");
+    this._config = { name: "Habitación", ...config };
+    applyTheme(this, this._config);
+    this._points = {};
+    this._loaded = 0;
+    this._pointer = null;
+    this._render();
+  }
+
+  set hass(hass) {
+    const old = this._hass;
+    this._hass = hass;
+    if (!old || this._keys().some((key) => old.states[this._config[key]] !== hass.states[this._config[key]])) this._render();
+    else this._load();
+  }
+
+  connectedCallback() {
+    this._timer = setInterval(() => this._render(), 60000);
+    this._render();
+  }
+
+  disconnectedCallback() { clearInterval(this._timer); }
+
+  getCardSize() { return 5; }
+  getGridOptions() { return { columns: 12, min_columns: 6 }; }
+
+  static getStubConfig(hass) {
+    const find = (kind) => Object.keys(hass?.states ?? {}).find((id) => id.startsWith("sensor.") && hass.states[id].attributes.device_class === kind);
+    return { temperature: find("temperature") ?? "", humidity: find("humidity") };
+  }
+
+  static getConfigForm() {
+    const labels = { theme_colors: "Colores del panel", name: "Nombre", temperature: "Temperatura", humidity: "Humedad" };
+    const sensor = (kind) => ({ entity: { filter: { domain: "sensor", device_class: kind } } });
+    return {
+      schema: [
+        { name: "name", selector: { text: {} } },
+        { name: "temperature", required: true, selector: sensor("temperature") },
+        { name: "humidity", selector: sensor("humidity") },
+        THEME_FIELD,
+      ],
+      computeLabel: (field) => labels[field.name] ?? field.name,
+    };
+  }
+
+  _keys() { return ["temperature", "humidity"].filter((key) => this._config?.[key]); }
+  _number(value) { return value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) ? null : Number(value); }
+  _show(key, value) { return value === null ? "—" : key === "humidity" ? `${formatNumber(this._hass, value, 0)} %` : `${formatNumber(this._hass, value, 1)}°`; }
+
+  async _load() {
+    const now = Date.now();
+    if (!this.isConnected || !this._config || !this._hass?.callWS || now - (this._loaded ?? 0) < 5 * 60000) return;
+    this._loaded = now;
+    const config = this._config;
+    try {
+      const data = await this._hass.callWS({
+        type: "history/history_during_period", start_time: new Date(now - DAY_MS).toISOString(), end_time: new Date(now).toISOString(),
+        entity_ids: this._keys().map((key) => config[key]), minimal_response: true, no_attributes: true, significant_changes_only: false,
+      });
+      if (config !== this._config) return;
+      for (const key of this._keys()) this._points[key] = (data?.[config[key]] ?? []).map((p) => ({ at: Math.max((p.lu ?? p.lc) * 1000, now - DAY_MS), value: this._number(p.s) }));
+    } catch {
+      // Se queda lo último que se pudo leer.
+    }
+    this._render();
+  }
+
+  // El historial más el valor de ahora, que puede ser posterior a la última lectura.
+  _series(key) {
+    const points = this._points[key] ?? [];
+    const state = this._hass.states[this._config[key]];
+    const at = Date.parse(state?.last_updated ?? "");
+    return points.length && at > points.at(-1).at ? [...points, { at, value: this._number(state.state) }] : points;
+  }
+
+  _render() {
+    if (!this._config || !this._hass) return;
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    $(".name").textContent = this._config.name;
+    $(".values .wet").hidden = !this._config.humidity;
+    this._drawn = { end: Date.now(), series: {} };
+    let any = false;
+    for (const key of ["temperature", "humidity"]) any = this._renderPlot(key) || any;
+    $(".plots").hidden = $(".ticks").hidden = !any;
+    $(".empty").hidden = any;
+    const hour = new Intl.DateTimeFormat("es-ES", { hour: "numeric", hourCycle: "h23", timeZone: this._hass.config?.time_zone });
+    $(".ticks").innerHTML = [24, 16, 8, 0].map((h) => `<span>${h ? `${Number.parseInt(hour.format(this._drawn.end - h * HOUR_MS), 10)} h` : "Ahora"}</span>`).join("");
+    this._renderValues();
+    this._load();
+  }
+
+  _renderPlot(key) {
+    const box = this.shadowRoot.querySelector(`.plot[data-key=${key}]`);
+    const { end } = this._drawn;
+    const start = end - DAY_MS;
+    const points = this._config[key] ? this._series(key).filter((p, i, all) => (all[i + 1]?.at ?? end) > start).map((p) => ({ ...p, at: Math.max(p.at, start) })) : [];
+    const real = points.filter((p) => p.value !== null);
+    box.hidden = real.length < 2;
+    if (real.length < 2) return false;
+    const values = real.map((p) => p.value);
+    const [lo, hi] = [Math.min(...values), Math.max(...values)];
+    // Un mínimo de escala, para que una décima no parezca un salto.
+    const pad = Math.max(0, (key === "humidity" ? 10 : 2) - (hi - lo)) / 2;
+    const top = key === "humidity" ? 10 : 22;
+    const foot = key === "humidity" ? 90 : 76;
+    const x = (at) => ((at - start) / DAY_MS) * 100;
+    const y = (v) => foot - ((v - lo + pad) / (hi - lo + 2 * pad)) * (foot - top);
+    const parts = [];
+    for (const p of points) {
+      if (p.value === null) parts.push([]);
+      else {
+        if (!parts.length) parts.push([]);
+        parts.at(-1).push([x(p.at), y(p.value)]);
+      }
+    }
+    if (points.at(-1).value !== null) parts.at(-1).push([100, y(points.at(-1).value)]);
+    const drawn = parts.filter((part) => part.length);
+    const line = drawn.map((part) => `M${part.map(([a, b]) => `${a.toFixed(2)} ${b.toFixed(2)}`).join("L")}`);
+    const area = drawn.map((part, i) => `${line[i]}V100H${part[0][0].toFixed(2)}Z`);
+    let marks = "";
+    if (key === "temperature") {
+      const peaks = [[real.find((p) => p.value === hi), ""], [real.findLast((p) => p.value === lo), "low"]];
+      marks = peaks.filter(([p], i) => !i || p.value !== peaks[0][0].value)
+        .map(([p, kind]) => `<i style="left:${x(p.at)}%;top:${y(p.value)}%"></i><span class="${kind}" style="left:${clamp(x(p.at), 6, 94)}%;top:${y(p.value)}%">${this._show(key, p.value)}</span>`).join("");
+    }
+    if (points.at(-1).value !== null) marks += `<i class="last" style="left:100%;top:${y(points.at(-1).value)}%"></i>`;
+    box.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="${area.join("")}"/><path class="line" d="${line.join("")}"/></svg>${marks}`;
+    this._drawn.series[key] = points;
+    return true;
+  }
+
+  _at(key, at) { return this._drawn.series[key]?.findLast((p) => p.at <= at)?.value ?? null; }
+
+  _renderValues() {
+    if (!this._drawn) return;
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    const picked = this._pointer ?? null;
+    const at = picked === null ? this._drawn.end : this._drawn.end - (1 - picked) * DAY_MS;
+    $(".cross").hidden = picked === null;
+    if (picked !== null) $(".cross").style.left = `${picked * 100}%`;
+    $(".when").textContent = picked === null ? "Últimas 24 horas" : `A las ${new Intl.DateTimeFormat("es-ES", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: this._hass.config?.time_zone }).format(at)}`;
+    const words = { temperature: "Temperatura", humidity: "Humedad" };
+    for (const key of this._keys()) {
+      const live = this._number(this._hass.states[this._config[key]]?.state);
+      const value = picked === null ? live : this._at(key, at);
+      const before = this._at(key, at - HOUR_MS);
+      const change = value === null || before === null ? 0 : value - before;
+      const step = key === "humidity" ? 2 : 0.2;
+      const trend = picked !== null ? "" : value === null ? " · sin conexión" : change >= step ? " · subiendo" : change <= -step ? " · bajando" : "";
+      $(`.value[data-key=${key}] b`).textContent = this._show(key, value);
+      $(`.value[data-key=${key}] small`).textContent = words[key] + trend;
+    }
+  }
+}
+
+if (!customElements.get("ambiente-card")) {
+  customElements.define("ambiente-card", AmbienteCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "ambiente-card",
+    name: "Ambiente",
+    description: "Temperatura y humedad de una habitación, con la curva de las últimas 24 horas.",
+    documentationURL: "https://github.com/dcolet5/home-assistant-cards",
+  });
+  console.info(`ambiente-card ${VERSION}`);
 }
 
 /* ---------------------------------------------------------------- luces-card */
